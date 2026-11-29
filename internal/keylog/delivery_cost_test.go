@@ -161,12 +161,21 @@ func TestLongLogDelivery(t *testing.T) {
 		}
 		return best, v
 	}
-	dSmall, _ := deliverAll(small)
-	dLarge, v := deliverAll(small * factor)
-	ratio := float64(dLarge) / float64(dSmall)
-	t.Logf("%d lines %s, %d lines %s: %.1f times", small, dSmall, small*factor, dLarge, ratio)
-	if ratio > 2.5*factor {
-		t.Fatalf("%d lines took %s and %d lines took %s (%.1f times): delivery is not linear in the log", small, dSmall, small*factor, dLarge, ratio)
+	// One measurement over the bound on a busy machine is not a slope (a shared CI runner measured 11 times once,
+	// where a quiet machine measures 4 to 5 every time): the bound must be exceeded in each of five measurements.
+	// The bound itself is unchanged, so a delivery that is not linear still fails every one.
+	var v View
+	linear := false
+	for attempt := 0; attempt < 5 && !linear; attempt++ {
+		dSmall, _ := deliverAll(small)
+		var dLarge time.Duration
+		dLarge, v = deliverAll(small * factor)
+		ratio := float64(dLarge) / float64(dSmall)
+		t.Logf("%d lines %s, %d lines %s: %.1f times", small, dSmall, small*factor, dLarge, ratio)
+		linear = ratio <= 2.5*factor
+	}
+	if !linear {
+		t.Fatalf("%d lines against %d: more than %.0f times as long in each of five measurements: delivery is not linear in the log", small, small*factor, 2.5*factor)
 	}
 	n := small * factor
 	if len(v.Lines) != n || len(v.Tips) != 1 || v.Tips[0] != ls[n-1].id || len(v.Refused) != 0 || len(v.Forks) != 0 {
