@@ -822,7 +822,10 @@ through the same journal unit. Every refusal appends nothing. Its format tag,
 key file); a change to a package's bytes takes a new tag. It is the tool's interchange file,
 not a schema every connector must speak. `rc-signing-package/0`, whose summary carried prose,
 is retired: a `/0` package is refused (`retired-package-format`, exit 2) with the next step
-to prepare it again; a package is short-lived, so no `/0` reader is kept. A package carries one
+to prepare it again; a package is short-lived, so no `/0` reader is kept. A second tag,
+`rc-signing-package/2` (not frozen; `DESIGN-notes-signing-package-v2.md`), carries a bare key's
+approvals and key events; the four actions above stay on `/1`, and a reader refuses a package
+whose tag is not the one its envelope determines. A package carries one
 statement, so `publish --as --prepare` of `authored` (or of an `observed` with its bytes) needs `--no-holds`.
 
 What the signing device signs is the decoded `pae` bytes, unchanged. For `ed25519` the
@@ -892,10 +895,11 @@ commands the store and the device are on one machine; this is how a device-held 
 itself, or signs an escrowed revocation right after its inception. A dry run reads the device's
 address and asks it to sign nothing. A wrong path or passphrase gives another key, whose key event
 would retire that key instead: the output names the signing key, warns when the store holds no
-line of it, and `--expect-signer <key>` refuses any other. The line is byte for byte the one the key's file would sign. What still reaches no
-device is a bare-key statement (a controller key's edition approval, say), and a key event for a
-key held anywhere else (another device, an air-gapped machine): a package carries identity
-statements and acts for an identity only (KNOWN-LIMITS L-22, #266). Transport: USB HID on Linux (hidraw, Ledger framing); the Speculos emulator's APDU
+line of it, and `--expect-signer <key>` refuses any other. The line is byte for byte the one the key's file would sign. A key event for a key held anywhere
+else (another device, an air-gapped machine) goes through an `rc-signing-package/2` package
+(`revoke --prepare`, `rotate --prepare`; `DESIGN-notes-signing-package-v2.md` §4), and so does a
+bare key's edition and withdraw_approval (`publish --prepare` without `--as`), so a device-held
+key signs those anywhere. Other bare kinds have no package route (KNOWN-LIMITS L-25, #266). Transport: USB HID on Linux (hidraw, Ledger framing); the Speculos emulator's APDU
 port (`--ledger-device tcp:<host>:<port>`, labelled an emulator: no hardware protects its
 key). USB on macOS and Windows is not built.
 

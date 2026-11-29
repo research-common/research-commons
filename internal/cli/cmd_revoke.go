@@ -90,6 +90,8 @@ func init() {
 		Flag{Name: "note", Value: "text", Help: "a note recorded in the revocation"},
 	)
 	flags = append(flags, ledgerKeyEventFlags...)
+	flags = append(flags, extFlags...)
+	flags = append(flags, escrowedFlag)
 	Register(&Command{Name: "revoke", Summary: "revoke your signing key: sign a revoke_key whose history keeps what you choose",
 		Store: true, Writes: true, Flags: flags, Prepare: prepareRevoke, Run: revokeCmd,
 		Help: "A revocation cuts every line of the key outside its own history (prev, merges and their ancestors). " +
@@ -98,6 +100,9 @@ func init() {
 			"key_compromise merges nothing unless you name it with --merge and needs --last-good <id> or --last-good none; on a forked log it needs --prev. " +
 			"Every tip is listed with what happens to it, and the lines that stop counting are named. Every identity grant naming the key is printed by id with its state (grants_not_closed): a key's own revocation closes none of them; only the identity's root does (identity cut). --dry-run signs nothing and writes nothing (with key_compromise it runs without --last-good, to list the tips). " +
 			"With --ledger --ledger-path <path> the key is a Ledger device's key at that path (eip191-secp256k1): the device signs the revocation after you review it there, so a device-held root can revoke itself (#266); a dry run reads the device's address and asks it to sign nothing. When the store holds no line of the signing key the output warns (a wrong path or passphrase gives another key); --expect-signer <key> refuses one. " +
+			"With --prepare <file> --signer <key> the plan above runs over this store exactly as for a direct signature and the result is written as an " + SigningPackageFormat2 + " package (the tips listed and the lines that stop counting are printed; nothing is signed or appended): sign it where the key is (key sign, key sign --ledger), then run this command with --complete <file> --signature <file|->. " +
+			"--complete refuses (stale-prepare, exit 1) when the tips of your log here are not the ones the package was prepared against (a new line, a new branch, a gap that filled), and runs the plan again: it commits only the prepared line, byte for byte the one --key signs. A signature over a refused key event still works if anyone publishes it: delete the file unless you keep it as an escrowed revocation. " +
+			"revoke --complete --escrowed publishes an escrowed revocation (prepared and signed early, kept offline) over whatever your log has become: the signature and the line are checked, the tips and the plan are not, and every line that stops counting is listed. " +
 			"Exit 0 signed and committed (or the dry run); 1 refused after the check over your log completed, or the revocation was refused on the device (nothing signed); 2 did not start (no reason and no terminal, a missing --last-good, conflicting options, no usable key); 3 could not decide (a forked log without --prev, a line it names not held), the device could not sign (locked, closed app, timeout, interrupted), or a failure after work started." + ledgerHelp,
 	})
 }
@@ -113,6 +118,9 @@ type revokePrep struct {
 
 func prepareRevoke(c *Ctx) *Problem {
 	p := &revokePrep{}
+	if prob := beginKeyEvent(c, "revoke_key"); prob != nil {
+		return prob
+	}
 	reason, ok := c.Flag("reason")
 	if !ok {
 		if !c.Env.Interactive {
@@ -220,10 +228,21 @@ func revokeCmd(c *Ctx) (*Obj, int, error) {
 			chained[ln.St.ID] = ln.St
 		}
 	}
-	plan, prob := planRevoke(c, p, lv, chained, hard)
+	// a package's key event: the tips are the reviewed ones (rc-signing-package/2 §4.2 step 1)
+	if prob := checkKeyEventTips(c, lv); prob != nil {
+		return nil, 0, prob
+	}
+	var plan revokePlan
+	if x := extOf(c); x != nil && x.escrowed {
+		// an escrowed revocation is published at its own place, over whatever the log has become (§4.3)
+		plan, prob = escrowedPlan(x, lv, chained)
+	} else {
+		plan, prob = planRevoke(c, p, lv, chained, hard)
+	}
 	if prob != nil {
 		return nil, 0, prob
 	}
+	keyEventPrepared(c, lv)
 	out := newObj().set("reason", textV(p.reason))
 	noteLock(out, wl)
 	afterHead()
@@ -255,7 +274,7 @@ func revokeCmd(c *Ctx) (*Obj, int, error) {
 	if p.note != "" {
 		setMember(body, "note", canon.String(p.note))
 	}
-	sg, dev, err := signKeyEvent(c, wire.Draft{Kind: "revoke_key", Seq: plan.h.seq, Prev: plan.h.prev, Merges: plan.merges, TS: p.ts, Body: body}, k)
+	sg, dev, err := keyEventSigned(c, wire.Draft{Kind: "revoke_key", Seq: plan.h.seq, Prev: plan.h.prev, Merges: plan.merges, TS: p.ts, Body: body}, k)
 	if err != nil {
 		if pr, ok := err.(*Problem); ok {
 			return nil, 0, pr
@@ -267,7 +286,10 @@ func revokeCmd(c *Ctx) (*Obj, int, error) {
 		out.set("merges", refs(plan.merges...))
 	}
 	setKeyEventCut(c, out, k, sts, dev)
-	o, code, err := commitUnit(c, out, "revoke", sts, nil, "", head{})
+	if x := extOf(c); x != nil && x.escrowed {
+		out.set("escrowed", textV("published as prepared, over the log held now: the tips and the plan were not checked again; the lines listed in stop_counting stop counting"))
+	}
+	o, code, err := commitUnit(c, out, "revoke", sts, nil, "", plan.h)
 	deviceDryNote(c, k, o)
 	if err == nil && o != nil {
 		if hard && p.lastGood == lastGoodNone {
@@ -457,8 +479,25 @@ func revokeCut(c *Ctx, signer string, sts []signed) listV {
 	if err != nil {
 		return nil
 	}
+	// a prepared key event is unsigned (rc-signing-package/2 §4.1): its effect does not depend on its signature, so
+	// for this computation only it is read as the statement CheckUnsigned built, taken as verified. Nothing read
+	// this way is stored or shown as evidence.
+	unsigned := map[string]*wire.Statement{}
+	for _, s := range sts {
+		if !s.st.Verified && s.st.Status == wire.Valid && preparing(c) {
+			u := *s.st
+			u.Verified = true
+			unsigned[string(s.line)] = &u
+		}
+	}
+	reader := wire.ReadFunc(func(line []byte) (*wire.Statement, error) {
+		if u, ok := unsigned[string(line)]; ok {
+			return u, nil
+		}
+		return wire.ReadStored(line)
+	})
 	build := func(extra []signed) *resolve.Resolver {
-		logs := keylog.NewStoredStore()
+		logs := keylog.NewStore(keylog.WithReader(reader))
 		for _, l := range lines {
 			if st, err := wire.ReadStored(l); err == nil && st.Signer == signer {
 				logs.Log(signer).Add(l)

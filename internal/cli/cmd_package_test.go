@@ -354,7 +354,7 @@ func TestKeySignRefusesUnpreparedMembers(t *testing.T) {
 				}
 				p.Members["pae"] = canon.String(base64.StdEncoding.EncodeToString(st.SignedString))
 				p.Members["statement"] = canon.String(st.ID)
-				p.Members["summary"] = summaryOf(st)
+				p.Members["summary"] = summaryOf(st, nil)
 				path := filepath.Join(dev.dir, c.member+".pkg")
 				writePkg(t, path, p)
 				refused := func(what string, r result) {
@@ -381,34 +381,40 @@ func TestKeySignRefusesUnpreparedMembers(t *testing.T) {
 	}
 }
 
-// TestPackageRefusesUnsupportedAction: a package of the current format whose envelope is a statement the format does
-// not carry (here a bare key's marker-only rc/2 edition: no actor, not an administrative identity kind), with every
-// derived member consistent, is refused by package show, key sign and --complete alike, exit 2 malformed-package,
-// before a summary is computed for it. Nothing is signed, written or appended. Before the guard this was a crash
-// (internal error, exit 3) in all three. Both algorithms.
+// TestPackageRefusesUnsupportedAction (PKG-04): an rc-signing-package/1 package whose envelope is an actor-less rc/2
+// statement no package carries (here a bare key's typed-controller genesis: no actor, not an administrative
+// identity kind, and not a /2 action either), with every derived member consistent, is refused by package show, key
+// sign and --complete alike, exit 2 malformed-package, before a summary is computed for it. Nothing is signed,
+// written or appended. Before the guard this was a crash (internal error, exit 3) in all three. A bare key's
+// marker-only edition, the case this test used before rc-signing-package/2, is now a /2 action: in a /1 package it
+// is package-format-mismatch (TestPackage2FormatRules). Both algorithms.
 func TestPackageRefusesUnsupportedAction(t *testing.T) {
+	conformance.Covers(t, "C-core-153")
 	for _, alg := range []string{wire.AlgEd25519, wire.AlgEIP191} {
 		t.Run(alg, func(t *testing.T) {
 			root := newExtHome(t, alg)
 			_, pkg := root.prepare("new.pkg", "identity", "new", "--ts", "2026-11-14T00:00:00Z")
 			dev := newSigningMachine(t)
-			res := strings.Repeat("c", 64)
-			ed := wire.Draft{Kind: "edition", TS: "2026-11-14T00:00:00Z", Body: objOf("resource", canon.String(res),
-				"predecessors", canon.Array{canon.String(res)}, "contents", objOf("members", canon.Array{}, "selection", canon.String("curated")))}
-			md, err := wire.MarkerOnlyDraft(ed)
+			ctrl := canon.Array{objOf("identity", canon.String(strings.Repeat("c", 64))), objOf("key", canon.String(root.signer))}
+			if string(canon.Encode(ctrl[0])) > string(canon.Encode(ctrl[1])) {
+				ctrl[0], ctrl[1] = ctrl[1], ctrl[0]
+			}
+			gd := wire.Draft{Kind: "genesis", TS: "2026-11-14T00:00:00Z", Body: objOf("type", canon.String("collection"), "name", canon.String("c"),
+				"controllers", ctrl, "rule", objOf("any_one", canon.Bool(true)))}
+			md, err := wire.TypedGenesisDraft(gd)
 			if err != nil {
 				t.Fatal(err)
 			}
 			env := md.Envelope(root.key)
 			st, err := wire.CheckUnsigned(env)
 			if err != nil || st.Status != wire.Valid || st.Actor != nil {
-				t.Fatalf("the envelope is not a valid marker-only line (%v, %+v), so this case tests nothing", err, st)
+				t.Fatalf("the envelope is not a valid actor-less rc/2 genesis (%v, %+v), so this case tests nothing", err, st)
 			}
 			p := clonePkg(pkg)
 			p.Members["envelope"] = env
 			p.Members["pae"] = canon.String(base64.StdEncoding.EncodeToString(st.SignedString))
 			p.Members["statement"] = canon.String(st.ID)
-			path := filepath.Join(dev.dir, "bare-edition.pkg")
+			path := filepath.Join(dev.dir, "bare-genesis.pkg")
 			writePkg(t, path, p)
 			refused := func(what string, r result) {
 				t.Helper()

@@ -284,8 +284,9 @@ func TestBareWithdrawOfTypedResource(t *testing.T) {
 // change to plain key strings (the rc/1 form, which the rc/2 schema does not read) stays rc/1 as before; a typed
 // controller change (keys, or an identity beside a key) is written marker-only; a draft that already carries the
 // marker is refused (the writer adds it); an edition of a resource whose genesis is not held is refused, exit 3,
-// naming the resource: its major cannot be guessed; --prepare (external signing) is for acts only and refuses a bare
-// edition as before. Every refusal leaves the store byte-identical.
+// naming the resource: its major cannot be guessed. A bare edition prepared for external signing is an
+// rc-signing-package/2 package of the same marker-only line (the package route is TestPackage2BareApprovals); a bare
+// statement of another kind is still refused at --prepare. Every refusal leaves the store byte-identical.
 func TestBareEditionOfTypedResourceEdges(t *testing.T) {
 	m := newMixedCollection(t, wire.AlgEd25519, `{"any_one":true}`)
 	draft := func(name, resource, contents, extra string) string {
@@ -302,10 +303,14 @@ func TestBareEditionOfTypedResourceEdges(t *testing.T) {
 	if r.code != ExitCouldNot || !strings.Contains(r.stdout, "problem:resource-not-held") || !strings.Contains(r.stdout, other) {
 		t.Fatalf("an edition of a resource not held: %d %s", r.code, r.stdout)
 	}
-	// external signing prepares only an act for an identity: a bare edition is not prepared, so it has no other form
+	// a bare edition is prepared as an rc-signing-package/2 package of the marker-only line; a bare describes is not
 	r = runIn(m.backup.store, nil, "publish", "--draft", draft("x.json", m.gid, "", ""), "--prepare", filepath.Join(t.TempDir(), "x.pkg"), "--signer", m.backup.signer, "--json")
-	if r.code != ExitDidNotStart || !strings.Contains(r.stdout, "publish --prepare needs --as") {
+	if r.code != ExitOK || jsonOf(t, r).Members["format"] != canon.String(SigningPackageFormat2) {
 		t.Fatalf("a bare edition prepared: %d %s", r.code, r.stdout)
+	}
+	r = runIn(m.backup.store, nil, "publish", "--kind", "describes", "--about", m.gid, "--note", "n", "--prepare", filepath.Join(t.TempDir(), "d.pkg"), "--signer", m.backup.signer, "--json")
+	if r.code != ExitDidNotStart || !strings.Contains(r.stdout, "publish --prepare needs --as for a describes") {
+		t.Fatalf("a bare describes prepared: %d %s", r.code, r.stdout)
 	}
 	if storeBytes(t, m.backup.store) != before {
 		t.Fatal("a refused edition changed the store")

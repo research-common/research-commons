@@ -315,7 +315,8 @@ func eip191Display(st *wire.Statement) *Obj {
 
 // keySignLedger is key sign --ledger, after the package and the options were checked: st is the recomputed
 // statement, path the package file, out the signature's destination.
-func keySignLedger(c *Ctx, o *ledgerOpts, st *wire.Statement, path, out string, dry bool) (*Obj, int, error) {
+func keySignLedger(c *Ctx, o *ledgerOpts, pv *pkgView, path, out string, dry bool) (*Obj, int, error) {
+	st := pv.Statement
 	const none = "nothing was signed or written"
 	if st.Alg != wire.AlgEIP191 {
 		return nil, 0, &Problem{Slug: "key-not-signer", Title: "a Ledger device is not the package's signer", Class: refusal.Intrinsic, Scope: "option --ledger",
@@ -339,7 +340,7 @@ func keySignLedger(c *Ctx, o *ledgerOpts, st *wire.Statement, path, out string, 
 	}
 	show := eip191Display(st)
 	if dry {
-		return packageObj(newObj(), path, st).set("device", deviceObj(o, s)).set("device_shows", show).
+		return packageObj(newObj(), path, pv).set("device", deviceObj(o, s)).set("device_shows", show).
 			set("dry_run", boolV(true)).set("signed", boolV(false)).set("written", boolV(false)).
 			set("would", textV("ask the device to sign the "+itoa(len(st.SignedString))+" PAE bytes above as "+st.Signer+" and write the signature")), ExitOK, nil
 	}
@@ -347,12 +348,12 @@ func keySignLedger(c *Ctx, o *ledgerOpts, st *wire.Statement, path, out string, 
 	// the device waits for the user while this is read)
 	res := newObj()
 	if c.JSON {
-		res = packageObj(res, path, st).set("device", deviceObj(o, s)).set("device_shows", show)
+		res = packageObj(res, path, pv).set("device", deviceObj(o, s)).set("device_shows", show)
 	}
 	if c.Env.Stderr != nil {
 		pre := newObj()
 		if !c.JSON {
-			pre = packageObj(pre, path, st).set("device", deviceObj(o, s))
+			pre = packageObj(pre, path, pv).set("device", deviceObj(o, s))
 		}
 		io.WriteString(c.Env.Stderr, human(pre.set("device_shows", show)))
 		// the last line before the device is asked: the review is about to be on its screen

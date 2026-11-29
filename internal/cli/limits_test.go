@@ -493,27 +493,28 @@ var limits = []limit{
 		},
 	},
 	{
-		id:  "L-22",
-		gap: "A bare-key statement cannot be signed by a device, and a key event can be signed by a device only on a Ledger attached to the store's machine (`revoke --ledger`, `rotate --ledger`): the external-signing package carries identity statements and acts for an identity only. So a device-held controller key cannot approve an edition, and a key held on another device (a YubiKey) or on an air-gapped machine cannot sign its own `revoke_key` or `rotate_key`. Hold a controller key as an `rc-key/0` file; such a root can be revoked only by rebuilding its key outside the tool (L-03), which puts the root key on a general-purpose machine, and running `revoke --key`",
+		id:  "L-25",
+		gap: "Only a bare key's `edition` and `withdraw_approval`, and a key's `revoke_key` and `rotate_key`, have an external-signing package route without `--as`: a bare `authored`, `observed`, `describes`, `genesis` or any other kind is refused at `publish --prepare`, so a key held apart (another machine, a device) signs those only as a delegate acting for an identity (`--as`), or not at all.",
 		sources: []limitSource{
-			{file: "docs/DESIGN-notes-fixed-root-identity.md", says: "What still reaches no device is a bare-key statement"},
-			{file: "CHANGELOG.md", says: "KNOWN-LIMITS L-22"},
+			{file: "docs/DESIGN-notes-signing-package-v2.md", says: "bare-key kinds other than approvals have no package route"},
+			{file: "CHANGELOG.md", says: "KNOWN-LIMITS L-25"},
 		},
-		probe:  "`revoke --prepare` and `rotate --prepare` exit 2 (`unknown-option`), and `publish --draft` of a `revoke_key` with `--prepare --signer` exits 2 (`publish --prepare needs --as`), each writing nothing",
-		closes: "a package route for bare-key statements and key events (#266, route (b)); a connector for another device (L-07)",
+		probe:  "`publish --prepare --signer` of a bare `authored` and of a bare `describes` each exit 2, naming the kind, and write no package",
+		closes: "a package route for those kinds, if the decision in `DESIGN-notes-signing-package-v2.md` §3.2 is revisited",
 		open: func(t *testing.T) (bool, string) {
 			h := newIDHome(t, wire.AlgEIP191)
 			before := storeBytes(t, h.store)
-			rv := runIn(h.store, nil, "revoke", "--prepare", filepath.Join(t.TempDir(), "r.pkg"), "--signer", h.signer, "--reason", "key_compromise", "--last-good", "none", "--json")
-			ro := runIn(h.store, nil, "rotate", "--prepare", filepath.Join(t.TempDir(), "o.pkg"), "--signer", h.signer, "--successor", h.signer, "--json")
-			pkg := filepath.Join(t.TempDir(), "p.pkg")
-			pb := runIn(h.store, nil, "publish", "--draft", h.file("rk.json", `{"kind":"revoke_key","body":{"reason":"key_compromise"}}`), "--prepare", pkg, "--signer", h.signer, "--json")
-			_, statErr := os.Stat(pkg)
-			ok := rv.code == ExitDidNotStart && strings.Contains(rv.stdout, "unknown-option") &&
-				ro.code == ExitDidNotStart && strings.Contains(ro.stdout, "unknown-option") &&
-				pb.code == ExitDidNotStart && strings.Contains(pb.stdout, "external signing is built for identity statements") &&
-				os.IsNotExist(statErr) && storeBytes(t, h.store) == before
-			return ok, rv.stdout + ro.stdout + pb.stdout
+			c := h.file("c.txt", "bytes")
+			pa := filepath.Join(t.TempDir(), "a.pkg")
+			ra := runIn(h.store, nil, "publish", "--kind", "authored", "--content", c, "--licence", "CC0-1.0", "--no-holds", "--prepare", pa, "--signer", h.signer, "--json")
+			pd := filepath.Join(t.TempDir(), "d.pkg")
+			rd := runIn(h.store, nil, "publish", "--kind", "describes", "--about", strings.Repeat("a", 64), "--note", "n", "--prepare", pd, "--signer", h.signer, "--json")
+			_, ea := os.Stat(pa)
+			_, ed := os.Stat(pd)
+			ok := ra.code == ExitDidNotStart && strings.Contains(ra.stdout, "a bare authored has no package route") &&
+				rd.code == ExitDidNotStart && strings.Contains(rd.stdout, "a bare describes has no package route") &&
+				os.IsNotExist(ea) && os.IsNotExist(ed) && storeBytes(t, h.store) == before
+			return ok, ra.stdout + rd.stdout
 		},
 	},
 	{

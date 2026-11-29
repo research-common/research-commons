@@ -39,8 +39,10 @@ func init() {
 			{Name: "pae-out", Value: "file", Help: "write the exact PAE bytes a signature covers (the decoded pae member, no newline) to this new file, for a signer that is not this tool; never overwritten; written only when every check passes"},
 			expectPAEFlag,
 		},
-		Help: "Reads a package written by --prepare (" + SigningPackageFormat + ") and recomputes, from its envelope alone, " +
+		Help: "Reads a package written by --prepare (" + SigningPackageFormat + " or " + SigningPackageFormat2 + ") and recomputes, from its envelope alone, " +
 			"everything the package derives from it: the PAE bytes, the statement id, the alg, the signer, the log head's shape and the summary, exactly as --complete does. " +
+			"A " + SigningPackageFormat2 + " package also carries log_tips, the signer's tips where it was prepared: its shape is checked, and it is shown as unchecked (only the store can check it). " +
+			"The format must be the one the envelope determines (else package-format-mismatch); a newer format is unsupported-package-format. " +
 			"Exit 0 when every derived member matches, printing the summary, the signer, the alg, the proposed id, pae_sha256 and pae_bytes; " +
 			"exit 1 naming the first member that differs (and listing every one); exit 2 when the file is unreadable or not a package. " +
 			"It reads no store, so the log head is not checked against one: --complete checks it. " +
@@ -110,6 +112,9 @@ func checkExpectedPAE(st *wire.Statement, want, path string) *Problem {
 // logHeadUnchecked is what package show and key sign say about the log head.
 const logHeadUnchecked = "log head not checked: no store; --complete checks it"
 
+// logTipsUnchecked is what package show and key sign say of a /2 package's log_tips: a signing machine has no store.
+const logTipsUnchecked = "prepared against these tips; the store checks them: --complete refuses if the signer's tips are not these"
+
 // completeCommand is the command that completes a package of this kind.
 func completeCommand(st *wire.Statement) string {
 	switch st.Kind {
@@ -119,25 +124,44 @@ func completeCommand(st *wire.Statement) string {
 		return "commons identity grant --complete <package> --signature <file|->"
 	case "identity_cut":
 		return "commons identity cut --complete <package> --signature <file|->"
+	case "revoke_key":
+		return "commons revoke --complete <package> --signature <file|-> (an escrowed revocation: add --escrowed)"
+	case "rotate_key":
+		return "commons rotate --complete <package> --signature <file|->"
+	}
+	if st.Actor == nil {
+		return "commons publish --complete <package> --signature <file|->"
 	}
 	return "commons publish --complete <package> --signature <file|-> (an act about bytes also takes --content <file>)"
 }
 
 // shownPackage reads and checks a package for package show and key sign: a malformed package is exit 2 scoped to
 // scope; a derived member that differs is exit 1, naming it.
-func shownPackage(path, scope string) (*wire.Statement, *Problem) {
+func shownPackage(path, scope string) (*pkgView, *Problem) {
 	pkg, prob := readJSONFile(path, scope)
 	if prob != nil {
 		return nil, prob
 	}
-	st, mm, prob := inspectPackage(pkg, path, scope)
+	st, format, mm, prob := inspectPackageFormat(pkg, path, scope)
 	if prob != nil {
 		return nil, prob
 	}
 	if len(mm) > 0 {
 		return nil, mm[0].problem(mm, path, ExitWrong)
 	}
-	return st, nil
+	v := &pkgView{Statement: st, format: format}
+	if format == 2 {
+		v.tips = pkg.Members["log_tips"]
+	}
+	return v, nil
+}
+
+// pkgView is a checked package: the envelope read unsigned, the package's format (1 or 2) and, for /2, its
+// log_tips (shape-checked; only --complete can compare it with a store).
+type pkgView struct {
+	*wire.Statement
+	format int
+	tips   canon.Value
 }
 
 // futureSkewAdvisory is the advisory package show and key sign print when the envelope's ts is further ahead of
@@ -156,16 +180,25 @@ func futureSkewAdvisory(st *wire.Statement) string {
 }
 
 // packageObj is what a checked package says: the statement a signature would cover, and what was not checked.
-func packageObj(out *Obj, path string, st *wire.Statement) *Obj {
+func packageObj(out *Obj, path string, pv *pkgView) *Obj {
+	st := pv.Statement
 	sum := sha256.Sum256(st.SignedString)
-	sum2 := summaryOf(st)
-	out.set("package", peerV(path)).set("format", textV(SigningPackageFormat)).
-		set("checked", textV("every derived member (pae, statement, alg, signer, log_head shape, summary) is what the envelope gives")).
-		set("log_head_check", textV(logHeadUnchecked)).
+	sum2 := summaryOf(st, pv.tips)
+	checked := "every derived member (pae, statement, alg, signer, log_head shape, summary) is what the envelope gives"
+	if pv.format == 2 {
+		checked = "every derived member (pae, statement, alg, signer, log_head shape, summary) is what the envelope gives; log_tips is a sorted, duplicate-free set of statement ids"
+	}
+	out.set("package", peerV(path)).set("format", textV(packageFormat(pv.format))).
+		set("checked", textV(checked)).
+		set("log_head_check", textV(logHeadUnchecked))
+	if pv.format == 2 {
+		out.set("log_tips", rawV{pv.tips}).set("log_tips_check", textV(logTipsUnchecked))
+	}
+	out.
 		set("statement", refV(st.ID)).set("kind", peerV(st.Kind)).set("signer", refV(st.Signer)).set("alg", textV(st.Alg)).
 		set("seq", intV(st.Seq)).set("ts_signer_declared", refV(st.TS.Text)).set("log_head", rawV{logHead(head{seq: st.Seq, prev: st.Prev})}).
 		set("pae_sha256", refV(hex.EncodeToString(sum[:]))).set("pae_bytes", intV(int64(len(st.SignedString)))).
-		set("summary", rawV{sum2}).set("review", reviewOf(sum2))
+		set("summary", rawV{sum2}).set("review", reviewOf(sum2, st.Signer))
 	if adv := futureSkewAdvisory(st); adv != "" {
 		out.set("advisories", texts(adv))
 	}
@@ -190,7 +223,7 @@ func packageShowCmd(c *Ctx) (*Obj, int, error) {
 		return nil, 0, prob
 	}
 	if expecting {
-		if prob := checkExpectedPAE(st, want, path); prob != nil {
+		if prob := checkExpectedPAE(st.Statement, want, path); prob != nil {
 			return nil, 0, prob
 		}
 	}
@@ -207,7 +240,7 @@ func packageShowCmd(c *Ctx) (*Obj, int, error) {
 	}
 	return out.
 		set("next", textV("compare pae_sha256 with the one --prepare printed; sign the decoded pae bytes with "+st.Signer+" ("+st.Alg+
-			"), for example commons key sign --package <package> --key <file>; then run "+completeCommand(st))), ExitOK, nil
+			"), for example commons key sign --package <package> --key <file>; then run "+completeCommand(st.Statement))), ExitOK, nil
 }
 
 func keySignCmd(c *Ctx) (*Obj, int, error) {
@@ -244,7 +277,7 @@ func keySignCmd(c *Ctx) (*Obj, int, error) {
 		return nil, 0, prob
 	}
 	if expecting {
-		if prob := checkExpectedPAE(st, want, path); prob != nil {
+		if prob := checkExpectedPAE(st.Statement, want, path); prob != nil {
 			return nil, 0, prob
 		}
 	}
@@ -276,12 +309,12 @@ func keySignCmd(c *Ctx) (*Obj, int, error) {
 	}
 	// the writer's own signing code over the recomputed bytes, then the reader's check of the signed line
 	sig := lk.Key.Sign(st.SignedString)
-	env := envelopeOf(st).(*canon.Object)
-	if why := verifyOver(env, st, sig); why != "" {
+	env := envelopeOf(st.Statement).(*canon.Object)
+	if why := verifyOver(env, st.Statement, sig); why != "" {
 		return nil, 0, failed(errors.New("the signature made does not verify: "+why), "option --key", false, "report the bug with the package")
 	}
 	res.set("statement", refV(st.ID)).set("signature", refV(sig)).set("signed", boolV(true)).set("dry_run", boolV(false))
-	return writeSignature(c, res, st, out, sig)
+	return writeSignature(c, res, st.Statement, out, sig)
 }
 
 // writeNewFile writes b to a new file at path (never overwriting), synced; on failure nothing is left behind.

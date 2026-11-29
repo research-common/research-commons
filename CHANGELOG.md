@@ -23,6 +23,44 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
 
 - `internal/hdkey`: BIP-39 and BIP-32 key derivation written on the module's existing dependencies (no new module). It is a library only: no command uses it yet, it reads and writes no key file, and the key and file formats are unchanged. It is checked against the official BIP-39 English vectors, BIP-32 test vectors 1 to 4, and published Ethereum addresses for two well-known test phrases at `m/44'/60'/0'/0/0`; and 25 addresses, among them 24-word phrases at `m/44'/60'/1581'/0/0`, that an independent published implementation (viem) gives for the same phrase and path. BIP-32 test vector 5 (invalid serialisations) is not applicable because no extended-key encoding is implemented.
 
+- `rc-signing-package/2`, key events (#266, route (b); `docs/DESIGN-notes-signing-package-v2.md` §4, §6, §7):
+  `revoke --prepare` and `rotate --prepare --signer <key>` run the command's whole planning step over the store
+  (placement, merges, `last_good`, the successor checks) and write an `rc-signing-package/2` package of the
+  `revoke_key` or `rotate_key` instead of signing; the output prints every tip and, for a revocation, the lines
+  that stop counting, read from the unsigned statement. `log_tips` are the signer's tips in the view the plan was
+  made from. `key sign` (or `key sign --ledger`) signs it where the key is, and `--complete` refuses
+  (`stale-prepare`, exit 1, naming what changed) when the tips held now are not `log_tips`: a new line, a new
+  branch, or a gap that filled; it then runs the plan again and commits only the prepared line, byte for byte the
+  one `revoke --key`, `rotate --key` and `revoke --ledger` sign for the same plan and `--ts`. A `--prev` beside a
+  key-event package must name the line it was prepared on (exit 2 otherwise): a key event is never re-placed.
+  `revoke --complete --escrowed` publishes an escrowed revocation over a log that moved: the signature and the
+  line are checked, the tips and plan are not, and every line that stops counting is listed; `--escrowed` is
+  refused (exit 2) anywhere else. A stale key event's refusal says to delete the signature file unless it is
+  kept as an escrowed revocation. Completing an escrowed revocation the store already holds is refused
+  (`already-held`, exit 1). KNOWN-LIMITS L-22 is closed and removed; KNOWN-LIMITS L-25 records what stays
+  open: bare kinds other than approvals have no package route.
+- `rc-signing-package/2`, bare-key approvals (#266, route (b); `docs/DESIGN-notes-signing-package-v2.md` §3.2, §3.3):
+  `publish --prepare --signer <key>` without `--as` writes an `rc-signing-package/2` package of a bare key's `edition`
+  or `withdraw_approval`, in the major direct signing picks (marker-only `rc/2` for a resource whose genesis is
+  `rc/2`, plain `rc/1` otherwise), with `log_tips` the signer's tips in the store it was prepared on. `key sign` signs
+  it on a machine with no store, and `publish --complete` commits it: the line is byte for byte the one the key file
+  signs at the same `--ts`. `--complete` runs every check of direct signing again over the statements held then
+  (a key that has become an identity's root is `root-ordinary-line`; a key with a key event is
+  `key-already-retired`) and is `stale-prepare`, exit 1, when the signer's log moved; `--prev` naming the line the
+  package was prepared on commits it as a disclosed fork. For an approval `log_tips` is written and not compared
+  (§3.3). Every other bare kind (`authored`, `describes`, a key event through `publish`, ...) is still refused at
+  `--prepare`, exit 2.
+- `rc-signing-package/2`, read side (#266, route (b); `docs/DESIGN-notes-signing-package-v2.md` §2, §3.1, §6):
+  `package show`, `key sign` (with a key file or `--ledger`) and every `--complete` read a `/2` package, which carries
+  a bare key's `edition` or `withdraw_approval` (in `rc/1`, or `rc/2` marker-only) or a key event (`revoke_key`,
+  `rotate_key`), with one more member than `/1`: `log_tips`, the signer's tips where the package was prepared, whose
+  shape is checked and which only a store can compare. The format a package carries must be the one its envelope
+  determines (`package-format-mismatch`, exit 2): the four `/1` actions stay on `/1`, byte for byte. A `/2` package
+  of any other statement is `package-kind-unsupported`, and a format above `/2` is `unsupported-package-format`,
+  naming the tag (both exit 2). `wire.CheckUnsigned` now reads an unsigned `rc/1` envelope too, under the `rc/1`
+  rules. A fixture pins the `/1` packages, signatures and committed lines of all four actions: a `1.0.0-rc.1` build
+  run with the same keys and timestamps produces the same bytes (checked by hand). No signed byte, id or exit code
+  of `/1` changes.
 - `revoke --ledger --ledger-path <path>` and `rotate --ledger --ledger-path <path>`: a Ledger device signs the key's own
   `revoke_key` or `rotate_key` (EIP-191 `personal_sign` over the PAE, reviewed on the device), so a device-held identity
   root can revoke itself, and can sign an escrowed revocation right after inception (#266). The line is byte for byte

@@ -10,10 +10,13 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/research-common/research-commons/internal/canon"
+	"github.com/research-common/research-commons/internal/keylog"
 	"github.com/research-common/research-commons/internal/refusal"
+	"github.com/research-common/research-commons/internal/resolve"
 	"github.com/research-common/research-commons/internal/wire"
 )
 
@@ -37,8 +40,29 @@ import (
 // The package format is this tool's own, versioned and frozen (identity profile §8): a change that alters a
 // package's bytes takes a new tag.
 
-// SigningPackageFormat is the format tag of an external-signing package.
+// SigningPackageFormat is the format tag of an external-signing package of the four identity actions (inception,
+// grant, cut, an act for an identity). It is frozen: a /2 writer still writes it, byte for byte, for those actions.
 const SigningPackageFormat = "rc-signing-package/1"
+
+// SigningPackageFormat2 is the tag of a package of the actions rc-signing-package/2 adds: a bare key's edition or
+// withdraw_approval, and a key event (revoke_key, rotate_key). The tag a package carries follows from its envelope
+// (packageTag): one statement has one package form. The /2 vocabulary is closed; a later kind takes a new tag.
+const SigningPackageFormat2 = "rc-signing-package/2"
+
+// highestPackageFormat is the highest package format this release reads; a higher rc-signing-package/<n> is refused
+// as a newer format this machine cannot read, not as a malformed file.
+const highestPackageFormat = 2
+
+// rePackageFormat is the shape of a package format tag.
+var rePackageFormat = regexp.MustCompile(`^rc-signing-package/([1-9][0-9]{0,8})$`)
+
+// packageFormat is the tag of package format n (1 or 2).
+func packageFormat(n int) string {
+	if n == 2 {
+		return SigningPackageFormat2
+	}
+	return SigningPackageFormat
+}
 
 // retiredPackageFormat is the tag of the packages releases before the frozen format wrote, whose summary carried
 // prose. A package is short-lived (it is completed or discarded once its signer's log moves), so no reader is kept:
@@ -49,7 +73,7 @@ const retiredPackageFormat = "rc-signing-package/0"
 const maxSignatureInput = 256
 
 var extFlags = []Flag{
-	{Name: "prepare", Value: "file", Help: "do not sign: write an external-signing package (" + SigningPackageFormat + ") to this new file: the unsigned statement, the exact bytes to sign (PAE, base64), the signer, the proposed id, your log's head and a summary; needs --signer, takes no --key, appends nothing; an existing file is never overwritten"},
+	{Name: "prepare", Value: "file", Help: "do not sign: write an external-signing package (" + SigningPackageFormat + ", or " + SigningPackageFormat2 + " for a bare key's approval or a key event) to this new file: the unsigned statement, the exact bytes to sign (PAE, base64), the signer, the proposed id, your log's head and a summary; needs --signer, takes no --key, appends nothing; an existing file is never overwritten"},
 	{Name: "signer", Value: "key", Help: "with --prepare: the public form of the key that will sign (ed25519:<64 hex> or 0x<40 hex>); the algorithm follows from the form", Check: func(v string) error {
 		if !reGrantee.MatchString(v) {
 			return errString("not a key (ed25519: + 64 lowercase hex, or 0x + 40 lowercase hex)")
@@ -85,6 +109,16 @@ type extSign struct {
 	key      *externalKey
 	// draft is the {kind, body} an act's package carries, for publish --complete (the body without its marker).
 	draft *canon.Object
+	// tips are the signer's tips in the view the statement is placed in (--prepare: written as a /2 package's
+	// log_tips); pkgTips are the package's log_tips (--complete of a /2 package).
+	tips    []string
+	pkgTips []string
+	// format is the package's format (--complete).
+	format int
+	// escrowed is revoke --complete --escrowed (rc-signing-package/2 §4.3).
+	escrowed bool
+	// pkgID is the id of the statement a key-event package carries (--complete; checked against the envelope).
+	pkgID string
 }
 
 func extOf(c *Ctx) *extSign {
@@ -139,12 +173,9 @@ func beginExternal(c *Ctx, kind string) *Problem {
 			return usage("missing-argument", "--prepare needs --signer", "the package names the key that will sign it; nothing was done", "option --signer",
 				"give --signer <key> (ed25519:<64 hex> or 0x<40 hex>; commons key show <file> prints it)", "")
 		}
-		if kind == "" {
-			if _, ok := c.Flag("as"); !ok {
-				return usage("missing-argument", "publish --prepare needs --as", "external signing is built for identity statements: an act for an identity, or the identity commands; nothing was done",
-					"option --as", "give --as <identity> --grant <grant id>", "")
-			}
-		}
+		// publish --prepare without --as is a bare key's statement: only an edition or a withdraw_approval has a
+		// package route (rc-signing-package/2), which preparePublish checks once the draft's kind is known
+		// (bareNotPrepared).
 		if _, err := os.Lstat(prep); err == nil {
 			return usage("package-exists", "the package file already exists", "a package is never overwritten; nothing was done", "option --prepare", "name a new file", prep)
 		}
@@ -178,8 +209,8 @@ func beginExternal(c *Ctx, kind string) *Problem {
 	switch {
 	case kind != "" && st.Kind != kind:
 		return badPackage("the package is not for this command", "it prepares a "+st.Kind+"; this command completes a "+kind, comp, "run the command the package was prepared with")
-	case kind == "" && st.Actor == nil:
-		return badPackage("the package is not for this command", "it prepares a "+st.Kind+" that acts for no identity; publish --complete completes an act (publish --as)", comp,
+	case kind == "" && st.Actor == nil && (keyEventKind(st.Kind) || packageTag(st) != 2):
+		return badPackage("the package is not for this command", "it prepares a "+st.Kind+" that acts for no identity; publish --complete completes an act (publish --as) or a bare key's edition or withdraw_approval", comp,
 			"run the command the package was prepared with")
 	}
 	sig, prob := readSignature(c, sigArg, st.Alg)
@@ -229,7 +260,9 @@ func beginExternal(c *Ctx, kind string) *Problem {
 		}
 		setFlag("last-good", lg)
 		setFlag("reason", str(body, "reason"))
-	default: // an act: publish with the package's body as its draft
+	case "revoke_key", "rotate_key":
+		// set by the command's own completion (keyEventFromPackage)
+	default: // an act, or a bare key's edition or withdraw_approval: publish with the package's body as its draft
 		plain := &canon.Object{Members: map[string]canon.Value{}}
 		for _, k := range body.Keys {
 			if k != wire.IdentityCrit {
@@ -239,6 +272,11 @@ func beginExternal(c *Ctx, kind string) *Problem {
 		}
 		x.draft = &canon.Object{Keys: []string{"kind", "body"}, Members: map[string]canon.Value{"kind": canon.String(st.Kind), "body": plain}}
 		setFlag("draft", comp)
+		if st.Actor == nil {
+			// a bare approval: the major is decided again from the genesis held now, and the rebuilt envelope must
+			// be the prepared one (signExternal)
+			break
+		}
 		setFlag("as", st.Actor.Identity)
 		setFlag("grant", st.Actor.Grant)
 		if holdsFor(st.Kind) {
@@ -268,8 +306,41 @@ func badPackageAt(scope, title, detail, path, next string) *Problem {
 
 var packageMembers = []string{"alg", "envelope", "format", "log_head", "pae", "signer", "statement", "summary"}
 
+// packageMembers2 are a /2 package's members: /1's plus log_tips.
+var packageMembers2 = []string{"alg", "envelope", "format", "log_head", "log_tips", "pae", "signer", "statement", "summary"}
+
+// packageTag is the package format a statement's envelope determines: 1 for the four identity actions (an
+// identity's inception, grant or cut; an act for an identity), 2 for a bare key's edition or withdraw_approval (rc/1,
+// or rc/2 marker-only) and for a key event (rc/1 revoke_key or rotate_key), 0 for every other statement (no package
+// carries it).
+func packageTag(st *wire.Statement) int {
+	if packageAction(st) {
+		return 1
+	}
+	if st.Actor != nil {
+		return 0
+	}
+	switch st.Kind {
+	case "edition", "withdraw_approval":
+		return 2
+	case "revoke_key", "rotate_key":
+		if st.RC == "rc/1" {
+			return 2
+		}
+	}
+	return 0
+}
+
+// keyEventKind reports whether a statement is a key event (rotate_key, revoke_key).
+func keyEventKind(kind string) bool { return kind == "revoke_key" || kind == "rotate_key" }
+
 // packageMismatch is a package member that is not what the package's envelope gives.
-type packageMismatch struct{ member, detail string }
+type packageMismatch struct {
+	member, detail string
+	// title replaces the default title ("… is not what its envelope gives") for a member that is not derived from
+	// the envelope (a /2 package's log_tips).
+	title string
+}
 
 // problem is the refusal naming the member (and every other member that differs), with the given exit:
 // --complete refuses before it starts (exit 2); package show and key sign checked the package and found it wrong
@@ -283,57 +354,90 @@ func (m packageMismatch) problem(all []packageMismatch, path string, exit int) *
 		}
 		detail += " (members that differ: " + strings.Join(names, ", ") + ")"
 	}
-	p := usage("package-mismatch", "the package's "+m.member+" is not what its envelope gives",
-		detail+"; the tool recomputes it from the envelope and never trusts the package's copy; nothing was done", "package member "+m.member,
+	title, why := "the package's "+m.member+" is not what its envelope gives", "the tool recomputes it from the envelope and never trusts the package's copy"
+	if m.title != "" {
+		title, why = m.title, "the tool checks its shape"
+	}
+	p := usage("package-mismatch", title, detail+"; "+why+"; nothing was done", "package member "+m.member,
 		"prepare the statement again; do not edit a package", path)
 	p.Exit = exit
 	return p
 }
 
 // inspectPackage is the one check of a package, for --complete, package show and key sign. It checks the package's
-// shape (a malformed package is a problem scoped to scope, exit 2) and recomputes everything derived from its
-// envelope: the PAE, the id, the alg and signer, the log head's shape and the summary. It returns the envelope read
-// unsigned and every derived member that differs from its recomputed value, in a fixed order (pae, statement, alg,
-// signer, log_head, summary). It reads no store: whether the log head is still the signer's head is --complete's.
+// shape (a malformed package is a problem scoped to scope, exit 2), that its format is one this release reads and
+// is the one its envelope determines (packageTag), and recomputes everything derived from its envelope: the PAE, the
+// id, the alg and signer, the log head's shape and the summary; a /2 package's log_tips is checked for shape. It
+// returns the envelope read unsigned, the package's format (1 or 2) and every member that differs from its
+// recomputed value or shape, in a fixed order (pae, statement, alg, signer, log_head, log_tips, summary). It reads
+// no store: whether the log head and tips are still the signer's is --complete's.
 func inspectPackage(pkg *canon.Object, path, scope string) (*wire.Statement, []packageMismatch, *Problem) {
+	st, _, mm, prob := inspectPackageFormat(pkg, path, scope)
+	return st, mm, prob
+}
+
+func inspectPackageFormat(pkg *canon.Object, path, scope string) (*wire.Statement, int, []packageMismatch, *Problem) {
 	bad := func(title, detail, next string) *Problem { return badPackageAt(scope, title, detail, path, next) }
+	reads := SigningPackageFormat + " and " + SigningPackageFormat2
 	if pkg.Members["format"] == canon.String(retiredPackageFormat) {
-		return nil, nil, usage("retired-package-format", "the package is of the retired format "+retiredPackageFormat,
-			"this release reads "+SigningPackageFormat+" only: a "+retiredPackageFormat+" package's summary carried prose, so the format was replaced; nothing was done",
+		return nil, 0, nil, usage("retired-package-format", "the package is of the retired format "+retiredPackageFormat,
+			"this release reads "+reads+": a "+retiredPackageFormat+" package's summary carried prose, so the format was replaced; nothing was done",
 			scope, "re-prepare it: run the same command again with --prepare <new file> --signer <key> and sign the new package", path)
 	}
-	if pkg.Members["format"] != canon.String(SigningPackageFormat) {
-		return nil, nil, bad("not an external-signing package", "the format member is not "+SigningPackageFormat, "name a file written by --prepare")
+	fs, _ := pkg.Members["format"].(canon.String)
+	m := rePackageFormat.FindStringSubmatch(string(fs))
+	if m == nil {
+		return nil, 0, nil, bad("not an external-signing package", "the format member is not "+SigningPackageFormat+" or "+SigningPackageFormat2, "name a file written by --prepare")
+	}
+	format, _ := strconv.Atoi(m[1])
+	if format > highestPackageFormat {
+		return nil, 0, nil, usage("unsupported-package-format", "the package is of a newer format, "+string(fs),
+			"this release reads "+reads+" only, so it reads nothing in this package: it shows, signs and commits nothing of it; nothing was done",
+			scope, "use a release that reads "+string(fs)+" on this machine", path)
+	}
+	want := packageMembers
+	if format == 2 {
+		want = packageMembers2
 	}
 	keys := slices.Clone(pkg.Keys)
 	slices.Sort(keys)
-	if !slices.Equal(keys, packageMembers) {
-		return nil, nil, bad("the package's members are not the format's", "a package has exactly "+strings.Join(packageMembers, ", "), "name a file written by --prepare, unchanged")
+	if !slices.Equal(keys, want) {
+		return nil, 0, nil, bad("the package's members are not the format's", "a "+string(fs)+" package has exactly "+strings.Join(want, ", "), "name a file written by --prepare, unchanged")
 	}
 	env, ok := pkg.Members["envelope"].(*canon.Object)
 	if !ok {
-		return nil, nil, bad("the package's envelope is not an object", "", "name a file written by --prepare, unchanged")
+		return nil, 0, nil, bad("the package's envelope is not an object", "", "name a file written by --prepare, unchanged")
 	}
 	st, err := wire.CheckUnsigned(env)
 	if err != nil {
-		return nil, nil, bad("the package's envelope is not a statement this tool prepares", err.Error(), "prepare the statement again")
+		return nil, 0, nil, bad("the package's envelope is not a statement this tool prepares", err.Error(), "prepare the statement again")
 	}
 	if st.Status != wire.Valid {
-		return nil, nil, bad("the package's envelope would not be valid once signed", "it reads "+string(st.Status)+": "+st.Why, "prepare the statement again")
+		return nil, 0, nil, bad("the package's envelope would not be valid once signed", "it reads "+string(st.Status)+": "+st.Why, "prepare the statement again")
 	}
-	// the format carries four actions only: an identity's inception, grant and cut, and an act for an identity. Any
-	// other envelope (a bare-key statement, a key event) is refused before a summary is computed for it.
-	if !packageAction(st) {
-		return nil, nil, bad("the package's envelope is not one of the actions this format carries",
+	// The tag follows from the envelope, and nothing is computed for an envelope no package carries: a /1 package
+	// carries the four identity actions only, a /2 package exactly the bare-key approvals and the key events.
+	switch tag := packageTag(st); {
+	case tag == format:
+	case tag == 0 && format == 1:
+		return nil, 0, nil, bad("the package's envelope is not one of the actions this format carries",
 			"a "+SigningPackageFormat+" package carries an identity's inception, grant or cut, or an act for an identity; this envelope is a statement of kind "+st.Kind+" with no actor",
-			"sign this statement with --key or --ledger on the store's machine; a package route for it does not exist yet")
+			"sign this statement with --key or --ledger on the store's machine; a package route for it does not exist")
+	case tag == 0:
+		return nil, 0, nil, usage("package-kind-unsupported", "the package's envelope is not one of the actions "+SigningPackageFormat2+" carries",
+			"a "+SigningPackageFormat2+" package carries a bare key's edition or withdraw_approval, or a key's revoke_key or rotate_key; this envelope is an "+st.RC+" "+st.Kind+"; nothing was done",
+			scope, "sign this statement with --key or --ledger on the store's machine", path)
+	default:
+		return nil, 0, nil, usage("package-format-mismatch", "the package's format is not the one its envelope determines",
+			"an "+st.RC+" "+st.Kind+" is packaged as "+packageFormat(tag)+", and this package is tagged "+string(fs)+"; one statement has one package form; nothing was done",
+			scope, "prepare the statement again with this release; do not edit a package", path)
 	}
 	if m := unpreparedMember(env, st); m != "" {
-		return nil, nil, bad("the package's envelope carries what --prepare never writes", "envelope member "+m+" is not the one --prepare writes for this statement",
+		return nil, 0, nil, bad("the package's envelope carries what --prepare never writes", "envelope member "+m+" is not the one --prepare writes for this statement",
 			"prepare the statement again; do not edit a package")
 	}
 	var mm []packageMismatch
-	add := func(member, detail string) { mm = append(mm, packageMismatch{member, detail}) }
+	add := func(member, detail string) { mm = append(mm, packageMismatch{member: member, detail: detail}) }
 	paeS, _ := pkg.Members["pae"].(canon.String)
 	pae, err := base64.StdEncoding.Strict().DecodeString(string(paeS))
 	switch {
@@ -354,10 +458,52 @@ func inspectPackage(pkg *canon.Object, path, scope string) (*wire.Statement, []p
 	if want := canon.Encode(logHead(head{seq: st.Seq, prev: st.Prev})); !bytes.Equal(canon.Encode(pkg.Members["log_head"]), want) {
 		add("log_head", "the envelope extends "+string(want))
 	}
-	if !bytes.Equal(canon.Encode(pkg.Members["summary"]), canon.Encode(summaryOf(st))) {
+	var tips canon.Value
+	if format == 2 {
+		tips = pkg.Members["log_tips"]
+		if why := logTipsShape(tips); why != "" {
+			mm = append(mm, packageMismatch{member: "log_tips", detail: why, title: "the package's log_tips is not a sorted, duplicate-free set of statement ids"})
+		}
+	}
+	if !bytes.Equal(canon.Encode(pkg.Members["summary"]), canon.Encode(summaryOf(st, tips))) {
 		add("summary", "a summary is a display of the envelope, never the signed payload")
 	}
-	return st, mm, nil
+	return st, format, mm, nil
+}
+
+// logTipsShape is why a /2 package's log_tips is not a sorted, duplicate-free array of statement ids, "" when it is.
+// A signing machine with no store checks this shape only; --complete compares the set with the store.
+func logTipsShape(v canon.Value) string {
+	a, ok := v.(canon.Array)
+	if !ok {
+		return "it is not an array"
+	}
+	prev := ""
+	for i, x := range a {
+		s, ok := x.(canon.String)
+		switch {
+		case !ok || !isID(string(s)):
+			return "entry " + itoa(i) + " is not a statement id"
+		case i > 0 && string(s) == prev:
+			return "entry " + itoa(i) + " repeats " + prev
+		case i > 0 && string(s) < prev:
+			return "entry " + itoa(i) + " is out of order (the set is sorted)"
+		}
+		prev = string(s)
+	}
+	return ""
+}
+
+// tipsValue is a set of statement ids as a package's log_tips: sorted, duplicate-free.
+func tipsValue(ids []string) canon.Array {
+	ids = slices.Clone(ids)
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	a := canon.Array{}
+	for _, id := range ids {
+		a = append(a, canon.String(id))
+	}
+	return a
 }
 
 // unpreparedMember is the first envelope member that is not what --prepare writes for the statement the envelope
@@ -368,6 +514,10 @@ func inspectPackage(pkg *canon.Object, path, scope string) (*wire.Statement, []p
 // envelope the tool would prepare. "" when the envelope is exactly a prepared one.
 func unpreparedMember(env *canon.Object, st *wire.Statement) string {
 	d := wire.Draft{RC: st.RC, Kind: st.Kind, Seq: st.Seq, Prev: st.Prev, TS: st.TS.Text, Crit: st.Crit, Body: st.Body}
+	if keyEventKind(st.Kind) {
+		// a key event's merges are part of its plan (rc-signing-package/2 §4); no other prepared statement merges
+		d.Merges = st.Merges
+	}
 	if st.Actor != nil {
 		a := *st.Actor
 		d.Actor = &a
@@ -476,14 +626,30 @@ func logHead(h head) canon.Value {
 //	cut:       action, identity, grant, last_good (null: none), reason
 //	act:       action, kind, identity, grant, and amends when the marker carries it
 //
-// A member the envelope does not carry is null.
-func summaryOf(st *wire.Statement) *canon.Object {
+// and, for rc-signing-package/2 (§6 of its note), with major the envelope's rc throughout:
+//
+//	approve:   action, kind (edition or withdraw_approval), major, resource, edition (the edition id approved or
+//	           withdrawn: an edition's, computed from its body under the envelope's major; a withdrawal's
+//	           body.edition), predecessors (an edition's, else null), controllers and rule (an edition's contents',
+//	           when it carries them, else null)
+//	revoke:    action, major, reason, reason_class (hard or soft, by the reader's rule: an unknown token is hard),
+//	           last_good (null when absent), merges ([] when none), tips (the package's log_tips)
+//	rotate:    action, major, successor, merges, tips
+//
+// A member the envelope does not carry is null. tips is the package's log_tips, read only for a key event (nil for
+// a /1 package).
+func summaryOf(st *wire.Statement, tips canon.Value) *canon.Object {
 	b := st.Body
 	get := func(k string) canon.Value {
 		if v, ok := b.Members[k]; ok {
 			return v
 		}
 		return canon.Null{}
+	}
+	if st.Actor == nil {
+		if o := summaryOf2(st, tips, get); o != nil {
+			return o
+		}
 	}
 	switch st.Kind {
 	case "identity_inception":
@@ -514,6 +680,46 @@ func summaryOf(st *wire.Statement) *canon.Object {
 	return o
 }
 
+// summaryOf2 is the summary of a /2 action, nil for any other statement.
+func summaryOf2(st *wire.Statement, tips canon.Value, get func(string) canon.Value) *canon.Object {
+	if tips == nil {
+		tips = canon.Array{}
+	}
+	major := canon.String(st.RC)
+	merges := canon.Array{}
+	for _, m := range st.Merges {
+		merges = append(merges, canon.String(m))
+	}
+	switch st.Kind {
+	case "edition", "withdraw_approval":
+		var edition, preds, ctrls, rule canon.Value = get("edition"), canon.Null{}, canon.Null{}, canon.Null{}
+		if st.Kind == "edition" {
+			edition, preds = canon.String(resolve.EditionIDOf(st)), get("predecessors")
+			if c, ok := st.Body.Members["contents"].(*canon.Object); ok {
+				if v, ok := c.Members["controllers"]; ok {
+					ctrls = v
+				}
+				if v, ok := c.Members["rule"]; ok {
+					rule = v
+				}
+			}
+		}
+		return objOf("action", canon.String(actionApprove), "kind", canon.String(st.Kind), "major", major, "resource", get("resource"),
+			"edition", edition, "predecessors", preds, "controllers", ctrls, "rule", rule)
+	case "revoke_key":
+		reason, _ := get("reason").(canon.String)
+		class := "soft"
+		if (keylog.KeyEvent{Kind: st.Kind, Reason: string(reason)}).Hard() {
+			class = "hard"
+		}
+		return objOf("action", canon.String(actionRevoke), "major", major, "reason", get("reason"), "reason_class", canon.String(class),
+			"last_good", get("last_good"), "merges", merges, "tips", tips)
+	case "rotate_key":
+		return objOf("action", canon.String(actionRotate), "major", major, "successor", get("successor"), "merges", merges, "tips", tips)
+	}
+	return nil
+}
+
 // packageAction reports whether a statement is one of the four actions the package format carries.
 func packageAction(st *wire.Statement) bool {
 	switch st.Kind {
@@ -529,11 +735,15 @@ const (
 	actionGrant     = "grant"
 	actionCut       = "cut"
 	actionAct       = "act"
+	// rc-signing-package/2
+	actionApprove = "approve"
+	actionRevoke  = "revoke"
+	actionRotate  = "rotate"
 )
 
 // reviewOf is the prose a human reads beside a summary, rendered at display time (--prepare, package show, key
 // sign) from the summary alone. It is never part of a package, so its words may change in any release.
-func reviewOf(sum *canon.Object) listV {
+func reviewOf(sum *canon.Object, signer string) listV {
 	str := func(k string) string {
 		s, _ := sum.Members[k].(canon.String)
 		return string(s)
@@ -556,8 +766,48 @@ func reviewOf(sum *canon.Object) listV {
 			l = append(l, textV("it amends the statement named in amends"))
 		}
 		return l
+	case actionApprove:
+		var l listV
+		if str("kind") == "withdraw_approval" {
+			l = texts("withdraw " + signer + "'s approval of edition " + str("edition") + " of resource " + str("resource") + " (" + str("major") + ")")
+		} else {
+			l = texts("approve edition " + str("edition") + " of resource " + str("resource") + " as the bare key " + signer + " (" + str("major") + ")")
+		}
+		if _, none := sum.Members["controllers"].(canon.Null); !none && sum.Members["controllers"] != nil {
+			l = append(l, textV("this edition sets who controls the resource: the controllers and rule above"))
+		}
+		return l
+	case actionRevoke:
+		l := texts("revoke the key " + signer + ": every line of " + signer + " outside this revocation's history stops counting, for every reader that holds it; this cannot be undone")
+		if str("reason_class") == "hard" {
+			if _, none := sum.Members["last_good"].(canon.Null); none {
+				l = append(l, textV("hard ("+str("reason")+"): no line of "+signer+" counts any more"))
+			} else {
+				l = append(l, textV("hard ("+str("reason")+"): only last_good and its history keep counting"))
+			}
+		} else {
+			l = append(l, textV("soft ("+str("reason")+"): "+signer+"'s history keeps counting"))
+		}
+		return append(l, textV(tipsReview))
+	case actionRotate:
+		return texts("retire the key "+signer+" and name "+str("successor")+" as its successor: "+signer+" signs nothing more that counts; the successor inherits no claims; this cannot be undone",
+			tipsReview)
 	}
 	return nil
+}
+
+// tipsReview is the line a key event's review carries about its tips: the signing side cannot check them.
+const tipsReview = "prepared against the tips listed in tips; the store checks them: --complete refuses if they changed"
+
+// bareNotPrepared refuses publish --prepare of a bare key's statement (no --as) that has no package route: only a
+// bare key's edition and withdraw_approval are carried (rc-signing-package/2 §3.2). nil when kind has one.
+func bareNotPrepared(kind string) *Problem {
+	if kind == "edition" || kind == "withdraw_approval" {
+		return nil
+	}
+	return usage("missing-argument", "publish --prepare needs --as for a "+kind,
+		"external signing carries an act for an identity (--as), the identity commands, a bare key's edition or withdraw_approval, and a key's revoke or rotate; a bare "+kind+" has no package route; nothing was done",
+		"option --as", "give --as <identity> --grant <grant id>, or sign the "+kind+" with --key or --ledger on this machine", kind)
 }
 
 // signExternal is signAll for a key the tool does not hold. Preparing: the one draft is placed at h and checked
@@ -635,8 +885,13 @@ func stalePrepare(prepared, now head) *Problem {
 
 // checkPrepared refuses a completion whose signer's log is not at the prepared head, before the command's own
 // checks: the placement the command would use now (--prev honoured) must be the one the package was prepared at.
+// Preparing, it records the signer's tips in this view, for a /2 package's log_tips.
 func (v *view) checkPrepared(c *Ctx, signer string) *Problem {
 	x := extOf(c)
+	if x != nil && x.prepare != "" {
+		x.tips = slices.Clone(v.logs.Log(signer).View().Tips)
+		return nil
+	}
 	if x == nil || x.key.env == nil {
 		return nil
 	}
@@ -652,12 +907,26 @@ func (v *view) checkPrepared(c *Ctx, signer string) *Problem {
 }
 
 // preparedResult writes the package for the one prepared statement s and prints what it says. Nothing is appended.
+// The format follows from the statement (packageTag); a /2 package's log_tips are the signer's tips in the view the
+// statement was placed in (recorded by checkPrepared).
 func preparedResult(c *Ctx, out *Obj, s signed, h head) (*Obj, int, error) {
 	x := extOf(c)
-	sum := summaryOf(s.st)
-	pkg := objOf("format", canon.String(SigningPackageFormat), "envelope", envelopeOf(s.st),
+	format := packageTag(s.st)
+	if format == 0 {
+		return nil, 0, failed(errors.New("no package format carries a "+s.st.RC+" "+s.st.Kind), "option --prepare", false, "report the bug")
+	}
+	var tv canon.Value
+	if format == 2 {
+		tv = tipsValue(x.tips)
+	}
+	sum := summaryOf(s.st, tv)
+	pkg := objOf("format", canon.String(packageFormat(format)), "envelope", envelopeOf(s.st),
 		"pae", canon.String(base64.StdEncoding.EncodeToString(s.st.SignedString)), "alg", canon.String(s.st.Alg), "signer", canon.String(s.st.Signer),
 		"statement", canon.String(s.st.ID), "log_head", logHead(h), "summary", sum)
+	if format == 2 {
+		pkg.Keys = append(pkg.Keys, "log_tips")
+		pkg.Members["log_tips"] = tv
+	}
 	f, err := os.OpenFile(x.prepare, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		if errors.Is(err, os.ErrExist) {
@@ -677,11 +946,11 @@ func preparedResult(c *Ctx, out *Obj, s signed, h head) (*Obj, int, error) {
 		return nil, 0, failed(werr, "option --prepare", false, "check free space, then run the command again")
 	}
 	sum2 := sha256.Sum256(s.st.SignedString)
-	out.set("prepared", peerV(x.prepare)).set("format", textV(SigningPackageFormat)).set("statement", refV(s.st.ID)).
+	out.set("prepared", peerV(x.prepare)).set("format", textV(packageFormat(format))).set("statement", refV(s.st.ID)).
 		set("kind", peerV(s.st.Kind)).set("signer", refV(s.st.Signer)).set("alg", textV(s.st.Alg)).set("seq", intV(s.st.Seq)).
 		set("ts_signer_declared", refV(s.st.TS.Text)).set("log_head", rawV{logHead(h)}).
 		set("pae_sha256", refV(hex.EncodeToString(sum2[:]))).set("pae_bytes", intV(int64(len(s.st.SignedString)))).
-		set("summary", rawV{sum}).set("review", reviewOf(sum)).set("committed", boolV(false)).
+		set("summary", rawV{sum}).set("review", reviewOf(sum, s.st.Signer)).set("committed", boolV(false)).
 		set("next", textV("review the summary; sign the package's pae bytes (base64-decoded, unchanged) with "+s.st.Signer+" ("+s.st.Alg+"); then run this command with --complete "+x.prepare+" --signature <file|->"))
 	return out, ExitOK, nil
 }

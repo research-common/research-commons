@@ -1,10 +1,14 @@
 # External-signing package, revision 2 (`rc-signing-package/2`): proposal
 
-**Status: proposal, not implemented.** No reader or writer knows `rc-signing-package/2`. Every tag, member,
-action token, option and refusal slug below is a working name until the revision is reviewed and frozen. Today's
-tool writes and reads `rc-signing-package/1` only, as the fixed-root identity note (§8) specifies it, and nothing
-here changes that until it is implemented. Where this note says "the tool does", read "the tool would do, once
-this proposal is implemented"; where it reports what a released build does today, it says so and names the build.
+**Status: implemented except §5.** The tool reads and writes `rc-signing-package/2` for a bare key's approvals
+(`publish --prepare` without `--as`) and for key events (`revoke --prepare`, `rotate --prepare`, their `--complete`,
+and `revoke --complete --escrowed`): §2, §3, §4, §6 and §7. §5, the recovery statements, is not implemented: the
+reader of the recovery profile is not in the tool yet, and every tag, member, action token, option and refusal slug
+§5 names is a working name until it is. Cases PKG-01 to PKG-07, PKG-10 to PKG-13 and PKG-20 to PKG-30 are
+registered as `C-core-150` to `C-core-171` in `CONFORMANCE.md`; three of them read differently there than in §8.1,
+and each row says how (PKG-04's example, PKG-25, and PKG-01, which describes an older release and is checked by
+hand). The format is not frozen. Where this note says "the tool does" of §5, read "the tool would do, once it is
+implemented"; where it reports what a released build does today, it says so and names the build.
 
 ## 1. Why, and why a note of its own
 
