@@ -493,27 +493,103 @@ var limits = []limit{
 		},
 	},
 	{
-		id:  "L-22",
-		gap: "A bare-key statement cannot be signed by a device, and a key event can be signed by a device only on a Ledger attached to the store's machine (`revoke --ledger`, `rotate --ledger`): the external-signing package carries identity statements and acts for an identity only. So a device-held controller key cannot approve an edition, and a key held on another device (a YubiKey) or on an air-gapped machine cannot sign its own `revoke_key` or `rotate_key`. Hold a controller key as an `rc-key/0` file; such a root can be revoked only by rebuilding its key outside the tool (L-03), which puts the root key on a general-purpose machine, and running `revoke --key`",
+		id:  "L-25",
+		gap: "Only a bare key's `edition` and `withdraw_approval`, and a key's `revoke_key` and `rotate_key`, have an external-signing package route without `--as`: a bare `authored`, `observed`, `describes`, `genesis` or any other kind is refused at `publish --prepare`, so a key held apart (another machine, a device) signs those only as a delegate acting for an identity (`--as`), or not at all.",
 		sources: []limitSource{
-			{file: "docs/DESIGN-notes-fixed-root-identity.md", says: "What still reaches no device is a bare-key statement"},
-			{file: "CHANGELOG.md", says: "KNOWN-LIMITS L-22"},
+			{file: "docs/DESIGN-notes-signing-package-v2.md", says: "bare-key kinds other than approvals have no package route"},
+			{file: "CHANGELOG.md", says: "KNOWN-LIMITS L-25"},
 		},
-		probe:  "`revoke --prepare` and `rotate --prepare` exit 2 (`unknown-option`), and `publish --draft` of a `revoke_key` with `--prepare --signer` exits 2 (`publish --prepare needs --as`), each writing nothing",
-		closes: "a package route for bare-key statements and key events (#266, route (b)); a connector for another device (L-07)",
+		probe:  "`publish --prepare --signer` of a bare `authored` and of a bare `describes` each exit 2, naming the kind, and write no package",
+		closes: "a package route for those kinds, if the decision in `DESIGN-notes-signing-package-v2.md` §3.2 is revisited",
 		open: func(t *testing.T) (bool, string) {
 			h := newIDHome(t, wire.AlgEIP191)
 			before := storeBytes(t, h.store)
-			rv := runIn(h.store, nil, "revoke", "--prepare", filepath.Join(t.TempDir(), "r.pkg"), "--signer", h.signer, "--reason", "key_compromise", "--last-good", "none", "--json")
-			ro := runIn(h.store, nil, "rotate", "--prepare", filepath.Join(t.TempDir(), "o.pkg"), "--signer", h.signer, "--successor", h.signer, "--json")
-			pkg := filepath.Join(t.TempDir(), "p.pkg")
-			pb := runIn(h.store, nil, "publish", "--draft", h.file("rk.json", `{"kind":"revoke_key","body":{"reason":"key_compromise"}}`), "--prepare", pkg, "--signer", h.signer, "--json")
-			_, statErr := os.Stat(pkg)
-			ok := rv.code == ExitDidNotStart && strings.Contains(rv.stdout, "unknown-option") &&
-				ro.code == ExitDidNotStart && strings.Contains(ro.stdout, "unknown-option") &&
-				pb.code == ExitDidNotStart && strings.Contains(pb.stdout, "external signing is built for identity statements") &&
-				os.IsNotExist(statErr) && storeBytes(t, h.store) == before
-			return ok, rv.stdout + ro.stdout + pb.stdout
+			c := h.file("c.txt", "bytes")
+			pa := filepath.Join(t.TempDir(), "a.pkg")
+			ra := runIn(h.store, nil, "publish", "--kind", "authored", "--content", c, "--licence", "CC0-1.0", "--no-holds", "--prepare", pa, "--signer", h.signer, "--json")
+			pd := filepath.Join(t.TempDir(), "d.pkg")
+			rd := runIn(h.store, nil, "publish", "--kind", "describes", "--about", strings.Repeat("a", 64), "--note", "n", "--prepare", pd, "--signer", h.signer, "--json")
+			_, ea := os.Stat(pa)
+			_, ed := os.Stat(pd)
+			ok := ra.code == ExitDidNotStart && strings.Contains(ra.stdout, "a bare authored has no package route") &&
+				rd.code == ExitDidNotStart && strings.Contains(rd.stdout, "a bare describes has no package route") &&
+				os.IsNotExist(ea) && os.IsNotExist(ed) && storeBytes(t, h.store) == before
+			return ok, ra.stdout + rd.stdout
+		},
+	},
+	{
+		id:  "L-23",
+		gap: "Whoever holds a plain controller key after its hard revocation can keep the resource from passing `verify`: an edition they approve on any edition where the key was a controller is `contested` for every reader that receives it, and nothing the other controllers publish clears it short of approving that edition. A reader cannot tell the key's two holders apart, so it does not choose. A resource whose controllers are identities does not have this: a delegate key that is cut counts toward nothing, without doubt (C-id-30). Until then, name identities as controllers, and pin an edition where a consumer needs a stable answer.",
+		sources: []limitSource{
+			{file: "docs/DESIGN-notes-claims-model.md", says: "That doubt has a cost for a plain controller key"},
+			{file: "docs/DESIGN-notes-fixed-root-identity.md", says: "A plain controller key has no such statement above it (KNOWN-LIMITS L-23)"},
+			{file: "CHANGELOG.md", says: "KNOWN-LIMITS L-23"},
+		},
+		probe:  "controllers `{K, M}` under any one; `K` is hard-revoked with `last_good` at its first edition; a copy of `K`'s key file in a store without the revocation approves an edition on that first edition; a reader holding everything shows it `contested` and `verify` on the resource exits 3, also after `M` publishes on the current edition",
+		closes: "a statement by which a resource's controllers dismiss a contested edition (after 1.0), or plain controller keys no longer written",
+		open: func(t *testing.T) (bool, string) {
+			k, m, reader := newIDHome(t, wire.AlgEd25519), newIDHome(t, wire.AlgEd25519), newIDHome(t, wire.AlgEd25519)
+			ctrl := []string{`"` + k.signer + `"`, `"` + m.signer + `"`}
+			slices.Sort(ctrl)
+			g := firstID(t, m.ok("publish", "--draft", m.file("g.json", `{"kind":"genesis","body":{"type":"collection","name":"c","controllers":[`+strings.Join(ctrl, ",")+`],"rule":{"any_one":true}}}`)))
+			edition := func(h *idHome, pred, note string) string {
+				return firstID(t, h.ok("publish", "--draft", h.file("e.json", `{"kind":"edition","body":{"resource":"`+g+`","predecessors":["`+pred+`"],"contents":{"members":[],"note":"`+note+`"}}}`)))
+			}
+			editionOf := func(h *idHome, approval string) string {
+				for _, e := range member(jsonOf(t, h.read("show", g)), "resource_view", "editions").(canon.Array) {
+					if strings.Contains(string(canon.Encode(e.(*canon.Object).Members["approvals"])), approval) {
+						return string(e.(*canon.Object).Members["edition"].(canon.String))
+					}
+				}
+				t.Fatalf("no edition holds %s", approval)
+				return ""
+			}
+			k.pullFrom(m)
+			a1 := edition(k, g, "one")
+			e1 := editionOf(k, a1)
+			// a copy of K's key file, on a machine whose store never takes the revocation
+			copyK := &idHome{t: t, store: drillStore(t), key: k.file("copy.key", ""), signer: k.signer}
+			kb, _ := os.ReadFile(k.key)
+			os.WriteFile(copyK.key, kb, 0o600)
+			os.Chmod(copyK.key, 0o600)
+			copyK.pullFrom(m)
+			copyK.pullFrom(k)
+			k.ok("revoke", "--reason", "key_compromise", "--last-good", a1)
+			m.pullFrom(k)
+			e2 := editionOf(m, edition(m, e1, "two"))
+			for _, h := range []*idHome{k, m} {
+				reader.pullFrom(h)
+			}
+			clean := reader.read("verify", g)
+			edition(copyK, e1, "by the revoked key")
+			reader.pullFrom(copyK)
+			held := reader.read("verify", g)
+			m.pullFrom(copyK)
+			edition(m, e2, "three")
+			reader.pullFrom(m)
+			after := reader.read("verify", g)
+			ok := clean.code == ExitOK && held.code == ExitCouldNot && after.code == ExitCouldNot &&
+				member(jsonOf(t, after), "resource_view", "contested") != nil
+			return ok, held.stdout
+		},
+	},
+	{
+		id:  "L-24",
+		gap: "The recoverable-root identity profile (`recoverable-root-v1`) is read and not written: the reader evaluates such an identity, its recoveries and its generations (`docs/DESIGN-notes-recoverable-root-identity.md` §5, conformance cases C-id-46 to C-id-76), but no command creates a `recoverable-root-v1` inception, a recovery key or its commitment, or any of `identity_succession`, `identity_recovery` and `identity_handover`. `identity new` writes `fixed-root-v1` only. Readers ship one release before writers, as for the fixed-root profile",
+		sources: []limitSource{
+			{file: "docs/DESIGN-notes-recoverable-root-identity.md", says: "No command writes a `recoverable-root-v1` inception"},
+			{file: "CHANGELOG.md", says: "KNOWN-LIMITS L-24"},
+		},
+		probe:  "`identity new --profile recoverable-root-v1` exits 2 (`unknown-option`), writing nothing; the help of `identity new` names `fixed-root-v1` as the profile it signs",
+		closes: "the writer side of the profile: `recovery new`, `identity new --recovery`, and the recovery commands (recoverable-root note §7), with the signing-package revision for their statements (#279)",
+		open: func(t *testing.T) (bool, string) {
+			h := newIDHome(t, wire.AlgEIP191)
+			before := storeBytes(t, h.store)
+			r := h.run("identity", "new", "--profile", wire.RecoverableRootProfile)
+			help := runIn(t.TempDir(), nil, "identity", "new", "--help").stdout
+			ok := r.code == ExitDidNotStart && strings.Contains(r.stdout, "unknown-option") && storeBytes(t, h.store) == before &&
+				strings.Contains(help, wire.FixedRootProfile) && !strings.Contains(help, wire.RecoverableRootProfile)
+			return ok, r.stdout
 		},
 	},
 }

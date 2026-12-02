@@ -42,7 +42,9 @@ RC_TEST_IMAGE=alpine:latest go test -tags sandbox_oci -run OCI ./internal/run ./
 | `policy` | the reader's local policy `reader-policy-v1` (`docs/READER-POLICY.md`, provisional; the schema is the identity note's): a strict, closed parser (sorted entries, one selection per content and role, identical trust entries refused, 65,536 canonical bytes) whose every failure is an `*Error` with exit 2; the policy digest and `Diff`; purpose- and target-scoped trust answers; the admission predicate a gate calls for a trust floor (`Admit`: refused, or admitted and labelled). The resolver reads it through `resolve.WithPolicy`: exact pins and key-following selections for authorship, workflow and observation declarations, and the trust filter on corroboration and run attestation (`resolve/policy.go`) |
 | `refusal` | typed refusals (class, reason, detail) of claims-model §11 |
 | `conformance` | the harness: case ids from CONFORMANCE.md and the profile notes (bitcoin-time §14), vectors from the vectors file |
+| `conformance/specgraph` | the generated `docs/spec-graph.json` (case → pinned sections, tokens, exit codes, declaring tests) and the conformance report of a test run; `conformance/report` is the command that writes the report |
 | `conformance/fixture` | seeded generator of abstract statement sets for property tests, with shrinking |
+| `hdkey` | BIP-39 (English wordlist compiled in as Go source, entropy and phrase conversion, seed) and BIP-32 (private child keys) written on the module's existing dependencies, plus the Ethereum address of a derived key. A library with no command yet. Checked against the official BIP-39 English vectors and BIP-32 test vectors 1 to 4 (test data in `testdata/`). Refuses non-ASCII phrases and passphrases instead of carrying a Unicode normalisation table; derivation that hits the spec's invalid-key case returns an error instead of moving to the next index |
 
 ### Unsupported evidence in resolver views
 
@@ -119,13 +121,32 @@ pull gate's trust floor over the store plus the package; `Resolver.Counted` is t
 
 Every case id in `docs/CONFORMANCE.md`, and in the profile notes listed in `conformance.ProfileNotes` (today the
 bitcoin-time note's §14 and the fixed-root identity note's §10), is a subtest of `TestConformanceCases`.
-The report counts each profile on its own line; the `id` line belongs to a profile whose reader is active and whose
-writer is not, so quote it separately from the totals of the other profiles. Each id is defined in exactly one table; a note
+The report counts each profile on its own line. Each id is defined in exactly one table; a note
 restating a case defined elsewhere writes its id in backticks. A test declares what it checks:
 
 - `conformance.Covers(t, "C-core-105")`: this test checks the case's whole required outcome. The case passes.
 - `conformance.Partial(t, "C-core-12", "what is still unchecked")`: this test checks part of it, usually the
   layers built so far. The case stays skipped, and the report names both the test and what remains.
+
+The `note` column of a case row is read too (`pins.go`). `TestNoteColumnPins` fails when a row names a section,
+invariant or worked example the named note lacks, or quotes words the named section does not contain; the
+column's grammar is in CONFORMANCE.md under "Core and profiles". `TestCoverageTables` fails when the Coverage
+tables of CONFORMANCE.md are not the ones the rows generate; `RC_UPDATE_DOCS=1 go test -run TestCoverageTables
+./internal/conformance` rewrites them. A note a row cites must be listed in `conformance.NoteDocs`.
+
+`docs/spec-graph.json` joins the two readings: for each case, what its row pins, the output tokens and exit codes
+its required outcome names in code marks, and the tests that declare it. `TestSpecGraphFile` fails when the file is
+not the one the tree generates (`RC_UPDATE_DOCS=1 go test -run TestSpecGraphFile ./internal/conformance/specgraph`),
+so a new `Covers`, a new case or a moved pin changes it in the same PR. A conformance report adds a run to it:
+
+```bash
+go test -json ./... > run.json
+go run ./internal/conformance/report -revision "$(git rev-parse HEAD)" run.json > conformance-report.json
+```
+
+The command reads several files as one run (add the `sandbox_oci` run and `-tags sandbox_oci`, or C-exec-10 to
+C-exec-12 read `not run`), prints the counts and every case that did not pass to standard error, and exits 1 when a
+case failed or a line of the input is not a test event. A declaring test that skipped leaves its case `not run`.
 
 Cases nobody declares are skipped as pending. A declaration naming an id no case document defines fails
 the build. The scan is static, so arguments must be string literals.
@@ -166,3 +187,35 @@ A crash test re-executes the test binary (`-test.run=^TestPublishCrashHelper$`, 
 no deferred function or abort path runs and the kernel releases the writer lock: a process crash, not a returned
 error. The parent checks the marker and the exit code (the point was reached), then reads the store
 (`internal/cli/crash_test.go`). The store package's own tests use an unexported error-returning hook instead.
+
+### Admission and transport cost audit
+
+`RC_GATE_COST=200 go test ./internal/cli -run '^TestGateCommandCost$' -count=1 -v`
+measures `hub check --base`, `pull --from-checkout` and `push` to a disposable local directory hub
+at the specified size and eight times that size. Fixtures cover one key, many keys, blobs, grants
+and cuts of one identity, and 32 new lines delivered onto held history. Each measurement is the
+best of three runs; fixture construction and receiver restoration are outside the timer. These
+are command timings, not a bound on every possible store shape. Set `RC_GATE_COST_OUTPUT` to a
+directory to save human and JSON output with temporary paths normalized for before/after comparisons.
+
+The gate's placement lookup is built once per key view, including refusal reasons and the first
+open fork that names a line. `TestPlacementIndexMatchesWalk` compares the labels against the
+previous walk, and `TestPlacementCostIsLinear` isolates lookups from signature checking and IO
+so those costs cannot hide a per-candidate scan.
+
+Cut disclosures are transposed once from resource to cut within a resolver snapshot. Query results
+are cloned so a caller cannot alter a later query. The cut cost guard includes cold construction;
+its slow-walk comparison covers real signed grants, repeated approvals, preserving and excluding cuts.
+
+`RC_REMAINING_COST=64 go test ./internal/resolve -run '^TestRemainingReadCostAudit$' -count=1 -v`
+measures membership annotations, completeness scopes, many pinned method editions of one resource,
+settled-submission credit, and identity run attestations. The default additional-read cost guards
+cover the indexed paths. Completeness uses a deliberately coarse normalized source index: ambiguous
+URI matches and readings with no readable source must still reach the existing scope check. A scope
+with many potentially matching or unreadable readings can still require work proportional to that
+output. Pinned method declarations share the resolved resource's edition states within the snapshot.
+These measurements are not a claim that every resolver or identity-model path is linear.
+
+Credit projections index settled decisions by submission once per task. The isolated credit cost
+regression includes constructing that index and emitting explanations, while a slow-walk oracle
+checks counts, verdicts, supersession messages and message order.

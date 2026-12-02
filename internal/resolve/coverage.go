@@ -21,12 +21,9 @@ func (r *Resolver) CoveringAnchors(id string) []string {
 	}
 	signer := p.St.Signer
 	var out []string
-	for _, a := range r.byKind["anchors"] {
-		if a.St.Signer != signer {
-			continue
-		}
+	for _, a := range r.by("anchors", signer) {
 		cov := str(a.St.Body, "covered")
-		if cov == "" || !r.precedes(signer, cov, a.St.ID) || !closure(cov, r.chained[signer])[id] {
+		if cov == "" || !r.precedes(signer, cov, a.St.ID) || !r.inHistory(signer, cov, id) {
 			continue
 		}
 		out = append(out, a.St.ID)
@@ -41,10 +38,7 @@ func (r *Resolver) CoveringAnchors(id string) []string {
 func (r *Resolver) WithheldBy(digest string) []string {
 	var out []string
 	for _, k := range []string{"authored", "observed"} {
-		for _, p := range r.byKind[k] {
-			if contentDigest(p.St.Body) != digest {
-				continue
-			}
+		for _, p := range r.on(k, digest) {
 			if str(object(p.St.Body, "availability"), "redistribution") == "withheld" {
 				out = append(out, p.St.ID)
 			}

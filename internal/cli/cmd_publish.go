@@ -186,7 +186,8 @@ func init() {
 	flags = append(flags, extFlags...)
 	Register(&Command{Name: "publish", Examples: []string{"commons publish --store store --key me.key --kind authored --content data.csv --media-type text/csv"}, Summary: "sign and commit a statement (authored with its bytes, holds, describes, retracts, or a draft)",
 		Store: true, Writes: true, Flags: flags, Prepare: preparePublish, Run: publishCmd,
-		Help: "Signs with --key (or $" + KeyEnv + ") and commits through the store's journal: the blob and its statements land together or not at all. A draft is never stored unsigned. Your log's next seq and prev come from the statements this store holds; a FORK in your log is refused until you name --prev. --intended-for runs the named edition's rules first and refuses on fail. With availability withheld and content under " + strconv.Itoa(WithheldWarnBelow) + " bytes it warns that short content may be enumerable against its hash (a heuristic; include a nonce) and proceeds; the warning is not recorded. --dry-run signs nothing; with the same --ts its id is the id a real run signs only while your log has not moved, because the id commits to your log's prev and seq. A rotate_key draft is signed as written: none of `commons rotate`'s checks run (successor, key events already held, merged tips), so the way out after a compromise stays open; it warns and proceeds. With --as <identity> --grant <id> the statement acts for a fixed-root identity (rc/2, the actor in the signed envelope): it is refused, nothing signed, unless the identity evaluator over the statements this store holds plus this line reads the act eligible (exit 2 when it is denied, naming why; exit 3 when it cannot decide, e.g. the grant or the identity is not held). A collection's genesis (a draft) may name typed controllers ({key: K} and/or {identity: I}): it is then signed rc/2 (body marker {}, no actor) from a bare key, and refused with nothing signed unless it reads valid (sorted and duplicate-free, a rule its controllers can satisfy). Controllers that are all plain keys stay rc/1. A bare key's edition (or withdraw_approval) of a resource whose genesis is rc/2 is written rc/2, marker only, so it shares the edition id with an identity's approval of the same body; the genesis must be held (exit 3 otherwise), and an edition of a resource whose genesis is rc/1 stays rc/1. An edition naming an identity controller is written for a resource whose genesis is rc/2, and refused for a key-controlled one (KNOWN-LIMITS L-21), and an act for an identity on an edition (--as) needs a grant carrying `edition` for a resource that already exists. A holds is written beside an authored or observed whose bytes this store keeps (--no-holds withholds it); it stays your key's own (rc/1): your key holds the bytes." + extHelp + " Only an act (--as) is prepared; an authored act needs --no-holds, and its eligibility is read at --complete."})
+		Help: "Signs with --key (or $" + KeyEnv + ") and commits through the store's journal: the blob and its statements land together or not at all. A draft is never stored unsigned. Your log's next seq and prev come from the statements this store holds; a FORK in your log is refused until you name --prev. --intended-for runs the named edition's rules first and refuses on fail. With availability withheld and content under " + strconv.Itoa(WithheldWarnBelow) + " bytes it warns that short content may be enumerable against its hash (a heuristic; include a nonce) and proceeds; the warning is not recorded. --dry-run signs nothing; with the same --ts its id is the id a real run signs only while your log has not moved, because the id commits to your log's prev and seq. A rotate_key draft is signed as written: none of `commons rotate`'s checks run (successor, key events already held, merged tips), so the way out after a compromise stays open; it warns and proceeds. With --as <identity> --grant <id> the statement acts for a fixed-root identity (rc/2, the actor in the signed envelope): it is refused, nothing signed, unless the identity evaluator over the statements this store holds plus this line reads the act eligible (exit 2 when it is denied, naming why; exit 3 when it cannot decide, e.g. the grant or the identity is not held). A collection's genesis (a draft) may name typed controllers ({key: K} and/or {identity: I}): it is then signed rc/2 (body marker {}, no actor) from a bare key, and refused with nothing signed unless it reads valid (sorted and duplicate-free, a rule its controllers can satisfy). Controllers that are all plain keys stay rc/1. A bare key's edition (or withdraw_approval) of a resource whose genesis is rc/2 is written rc/2, marker only, so it shares the edition id with an identity's approval of the same body; the genesis must be held (exit 3 otherwise), and an edition of a resource whose genesis is rc/1 stays rc/1. An edition naming an identity controller is written for a resource whose genesis is rc/2, and refused for a key-controlled one (KNOWN-LIMITS L-21), and an act for an identity on an edition (--as) needs a grant carrying `edition` for a resource that already exists. A holds is written beside an authored or observed whose bytes this store keeps (--no-holds withholds it); it stays your key's own (rc/1): your key holds the bytes." + extHelp + " An act (--as) is prepared as " + SigningPackageFormat + "; an authored act needs --no-holds, and its eligibility is read at --complete. " +
+			"Without --as, only an edition or a withdraw_approval is prepared, as " + SigningPackageFormat2 + " (a controller key held apart approves through the package), in the major direct signing would pick; any other bare kind is refused at --prepare."})
 	tflags := append(slices.Clone(writerFlags),
 		Flag{Name: "name", Value: "text", Help: "a new task's name"},
 		Flag{Name: "task", Value: "id", Help: "an existing task (its genesis id): publish a new edition after its current one", Check: checkIDFlag},
@@ -445,6 +446,11 @@ func preparePublish(c *Ctx) *Problem {
 	}
 	if p.holds && preparing(c) && (kind == "authored" || p.content != "") {
 		return holdsPrepared(kind)
+	}
+	if _, hasAs := c.Flag("as"); preparing(c) && !hasAs {
+		if prob := bareNotPrepared(kind); prob != nil {
+			return prob
+		}
 	}
 	if prob := prepareActor(c, p); prob != nil {
 		return prob
@@ -761,6 +767,9 @@ func publishCmd(c *Ctx) (*Obj, int, error) {
 	if p.kind == "rotate_key" {
 		warns = append(warns, draftRotateWarning)
 	}
+	if p.kind == "edition" {
+		warns = append(warns, predecessorWarnings(v, body)...)
+	}
 	if len(warns) > 0 {
 		out.set("warnings", texts(warns...))
 	}
@@ -926,6 +935,43 @@ const WithheldWarnBelow = 64
 
 // withheldWarning is the warning for an authored or observed body whose availability is withheld and whose
 // content is shorter than WithheldWarnBelow; "" otherwise.
+// predecessorWarnings warns when an edition names a predecessor that is not an authorized edition of its resource
+// in this store (issue #285): the new edition is then contested or an orphan for every reader holding the same
+// evidence, and the writer used to commit it silently. A warning only: another reader may hold what this store
+// lacks, so the writer does not refuse.
+func predecessorWarnings(v *view, body *canon.Object) []string {
+	rid := bodyString(body, "resource")
+	res, ok := v.r.Resource(rid)
+	if !ok {
+		return nil
+	}
+	pv, _ := body.Get("predecessors")
+	pa, _ := pv.(canon.Array)
+	var out []string
+	for _, x := range pa {
+		pid, _ := x.(canon.String)
+		if string(pid) == rid {
+			continue
+		}
+		state := "not held"
+		for _, e := range res.Editions {
+			if e.ID == string(pid) {
+				state = string(e.State)
+			}
+		}
+		if state == string(resolve.Authorized) {
+			continue
+		}
+		cur := "none (FORK)"
+		if res.Current != "" {
+			cur = res.Current
+		}
+		out = append(out, fmt.Sprintf("predecessor %s is not an authorized edition of %s in this store (%s): this edition will not be current for a reader holding the same evidence. The resource's current edition is %s",
+			string(pid), rid, state, cur))
+	}
+	return out
+}
+
 func withheldWarning(body *canon.Object) string {
 	av, ok := body.Get("availability")
 	ao, _ := av.(*canon.Object)

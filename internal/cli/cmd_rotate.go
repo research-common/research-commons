@@ -47,6 +47,8 @@ func init() {
 		Flag{Name: "successor-key", Value: "file", Help: "the successor's key file: its signer is named (the key is never printed); exactly one of --successor and --successor-key"},
 	)
 	flags = append(flags, ledgerKeyEventFlags...)
+	flags = append(flags, extFlags...)
+	flags = append(flags, escrowedFlag)
 	Register(&Command{Name: "rotate", Summary: "rotate your signing key: sign a rotate_key naming its successor",
 		Store: true, Writes: true, Flags: flags, Prepare: prepareRotate, Run: rotateCmd,
 		Help: "A rotation retires your key and names its successor; the successor starts its own log and inherits no claims. " +
@@ -56,6 +58,8 @@ func init() {
 			"It is refused (exit 1) when the history it extends already holds an in-force key event (the rotation would count toward nothing) and when the successor's log here carries a key event. " +
 			"Every tip is listed with what happens to it. --dry-run signs nothing and writes nothing. " +
 			"With --ledger --ledger-path <path> the key being rotated is a Ledger device's key at that path (eip191-secp256k1): the device signs the rotation after you review it there (#266); a dry run reads the device's address and asks it to sign nothing. When the store holds no line of the signing key the output warns (a wrong path or passphrase gives another key); --expect-signer <key> refuses one. " +
+			"With --prepare <file> --signer <key> the plan above runs over this store exactly as for a direct signature and the result is written as an " + SigningPackageFormat2 + " package (the tips listed and the successor checks run; nothing is signed or appended): sign it where the key is (key sign, key sign --ledger), then run this command with --complete <file> --signature <file|->. " +
+			"--complete refuses (stale-prepare, exit 1) when the tips of your log here are not the ones the package was prepared against (a new line, a new branch, a gap that filled), and runs the plan again: it commits only the prepared line, byte for byte the one --key signs. A signature over a refused key event still works if anyone publishes it: delete the file unless you keep it as an escrowed revocation. " +
 			"Exit 0 signed and committed (or the dry run); 1 refused after the check over the logs completed, or the rotation was refused on the device (nothing signed); 2 did not start (no successor or both options, the successor is your own key, no usable key); 3 could not decide (a forked log without --prev, a line it names not held), the device could not sign (locked, closed app, timeout, interrupted), or a failure after work started." + ledgerHelp,
 	})
 }
@@ -68,6 +72,9 @@ type rotatePrep struct {
 
 func prepareRotate(c *Ctx) *Problem {
 	p := &rotatePrep{}
+	if prob := beginKeyEvent(c, "rotate_key"); prob != nil {
+		return prob
+	}
 	succ, hasSucc := c.Flag("successor")
 	file, hasFile := c.Flag("successor-key")
 	switch {
@@ -130,6 +137,10 @@ func rotateCmd(c *Ctx) (*Obj, int, error) {
 			chained[ln.St.ID] = ln.St
 		}
 	}
+	// a package's key event: the tips are the reviewed ones (rc-signing-package/2 §4.2 step 1)
+	if prob := checkKeyEventTips(c, lv); prob != nil {
+		return nil, 0, prob
+	}
 	plan, prob := planRevoke(c, &revokePrep{}, lv, chained, false)
 	if prob != nil {
 		if prob.Slug == "refused" && prob.Scope == "this key's log" {
@@ -151,6 +162,7 @@ func rotateCmd(c *Ctx) (*Obj, int, error) {
 			Detail: "the history the rotation extends holds " + eventList(before) + "; a key event after another counts only where it is stricter, and a rotation never is, so this one would count toward nothing; nothing was signed or appended",
 			Next:   "name the successor from the key that is current, or, if the earlier event is not yours, revoke with --reason key_compromise and --last-good", Peer: before[0].St.ID, Exit: exitWriterRefused}
 	}
+	keyEventPrepared(c, lv)
 	out := newObj().set("successor", refV(p.successor))
 	noteLock(out, wl)
 	afterHead()
@@ -160,7 +172,7 @@ func rotateCmd(c *Ctx) (*Obj, int, error) {
 	setGrantsNotClosed(out, v, k.Signer())
 	body := &canon.Object{Members: map[string]canon.Value{}}
 	setMember(body, "successor", canon.String(p.successor))
-	sg, dev, err := signKeyEvent(c, wire.Draft{Kind: "rotate_key", Seq: plan.h.seq, Prev: plan.h.prev, Merges: plan.merges, TS: p.ts, Body: body}, k)
+	sg, dev, err := keyEventSigned(c, wire.Draft{Kind: "rotate_key", Seq: plan.h.seq, Prev: plan.h.prev, Merges: plan.merges, TS: p.ts, Body: body}, k)
 	if err != nil {
 		if pr, ok := err.(*Problem); ok {
 			return nil, 0, pr
@@ -172,7 +184,7 @@ func rotateCmd(c *Ctx) (*Obj, int, error) {
 		out.set("merges", refs(plan.merges...))
 	}
 	setKeyEventCut(c, out, k, sts, dev)
-	o, code, err := commitUnit(c, out, "rotate", sts, nil, "", head{})
+	o, code, err := commitUnit(c, out, "rotate", sts, nil, "", plan.h)
 	deviceDryNote(c, k, o)
 	if err == nil && o != nil {
 		o.set("successor_log", textV(successorLog(v.logs.Log(p.successor).View())))

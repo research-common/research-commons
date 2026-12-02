@@ -364,7 +364,7 @@ func TestExternalSigningAborts(t *testing.T) {
 					}
 					p.Members["pae"] = canon.String(base64.StdEncoding.EncodeToString(st.SignedString))
 					p.Members["statement"] = canon.String(st.ID)
-					p.Members["summary"] = summaryOf(st)
+					p.Members["summary"] = summaryOf(st, nil)
 				}), good, ExitDidNotStart, "signature-does-not-verify"},
 				{"pae field", mutated("m-pae.pkg", func(p *canon.Object) {
 					p.Members["pae"] = canon.String(base64.StdEncoding.EncodeToString(append(paeOf(t, gpkg), ' ')))

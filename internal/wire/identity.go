@@ -26,7 +26,7 @@ const (
 	IdentityCrit = "x_identity_v1"
 	// ActorField is the signed envelope member naming the identity and grant a signature acts for.
 	ActorField = "x_actor_v1"
-	// FixedRootProfile is the only identity profile this reader understands.
+	// FixedRootProfile is the first identity profile; RecoverableRootProfile (recovery.go) is the second.
 	FixedRootProfile = "fixed-root-v1"
 
 	maxPermissions = 64
@@ -123,17 +123,18 @@ func (r *IdentityReader) readCold(line []byte) (*Statement, error) {
 	return r.read(env, string(sigS), true)
 }
 
-// CheckUnsigned interprets an unsigned rc/2 envelope (no sig member) exactly as Read interprets the same envelope
-// once a valid signature is attached: the same linkage refusals, the same signed string and id, the same status
-// and reason. Nothing is verified: the result has Verified false and no Sig, and it is never evidence. It is the
-// writer's check of a statement prepared for an external signer (identity profile §8), so that the bytes handed
-// to the signer are bytes every reader would hold valid once signed. Any other major is refused.
+// CheckUnsigned interprets an unsigned rc/1 or rc/2 envelope (no sig member) exactly as Read interprets the same
+// envelope once a valid signature is attached: the same linkage refusals, the same signed string and id, the same
+// status and reason, each under the envelope's own major's rules. Nothing is verified: the result has Verified false
+// and no Sig, and it is never evidence. It is the writer's check of a statement prepared for an external signer
+// (identity profile §8; rc/1 for the bare-key statements and key events of rc-signing-package/2), so that the bytes
+// handed to the signer are bytes every reader would hold valid once signed. Any other major is refused.
 func CheckUnsigned(env *canon.Object) (*Statement, error) {
 	if _, ok := env.Get("sig"); ok {
 		return nil, refusal.Malformed("an unsigned envelope carries no sig")
 	}
-	if rc, _ := env.Get("rc"); rc != canon.String("rc/"+strconv.Itoa(CandidateMajor)) {
-		return nil, refusal.Malformed("only an rc/%d envelope is checked unsigned", CandidateMajor)
+	if rc, _ := env.Get("rc"); rc != canon.String("rc/"+strconv.Itoa(Major)) && rc != canon.String("rc/"+strconv.Itoa(CandidateMajor)) {
+		return nil, refusal.Malformed("only an rc/%d or rc/%d envelope is checked unsigned", Major, CandidateMajor)
 	}
 	return NewIdentityReader().read(env, "", false)
 }
@@ -434,6 +435,12 @@ func (r *IdentityReader) candidateBody(s *Statement, env *canon.Object) (Status,
 		return grantBody(s)
 	case s.Kind == "identity_cut":
 		return cutBody(s)
+	case s.Kind == "identity_succession":
+		return successionBody(s)
+	case s.Kind == "identity_recovery":
+		return recoveryBody(s)
+	case s.Kind == "identity_handover":
+		return r.handoverBody(s)
 	case s.Kind == "rotate_key" || s.Kind == "revoke_key":
 		return Invalid, "raw key events stay rc/1 in this profile"
 	case candidateNotImplemented[s.Kind]:
@@ -474,10 +481,13 @@ func inceptionBody(s *Statement) (Status, string) {
 	if !ok || !isStr || !reProfile.MatchString(string(ps)) {
 		return Invalid, "body.profile is not a profile token"
 	}
-	if string(ps) != FixedRootProfile {
-		return Unsupported, "identity profile " + string(ps)
+	switch string(ps) {
+	case FixedRootProfile:
+		return Valid, ""
+	case RecoverableRootProfile:
+		return recoverableInception(s)
 	}
-	return Valid, ""
+	return Unsupported, "identity profile " + string(ps)
 }
 
 func grantBody(s *Statement) (Status, string) {

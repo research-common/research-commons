@@ -155,6 +155,37 @@ type Approval struct {
 	// Withdrawn names the signer's withdraw_approval that took this approval back; "" when none counts.
 	Withdrawn string
 	Why       string // why it is not counted; "" when counted
+	// CutBy lists the cuts of Grant that leave this approval out, when the evaluator denies it for that (identity
+	// profile §4, §5.2): the cuts the evaluator applied when it names them (policy.ActorReasoner), else every held
+	// cut of the grant. Such an approval counts toward nothing and is not doubted: the root has said which of the
+	// delegate's lines were its own. Nil otherwise.
+	CutBy []string
+	// VoidedBy lists the handovers whose recovery voids Grant, when the evaluator denies this approval for that
+	// (recoverable-root note §5, RR-28): the grant lies outside the kept prefix of a root a recovery replaced. The
+	// recovery pair has said which of the old root's lines stand, so such an approval counts toward nothing and
+	// is not doubted, as a cut's exclusion does. Nil otherwise.
+	VoidedBy []string
+}
+
+// RecoveryVoided is one edition that is not authorized and has an approval under a grant a recovery voids: the
+// same disclosure as CutExcluded, for the recoverable-root profile (RR-28, C-id-73).
+type RecoveryVoided struct {
+	Edition   string
+	State     EditionState
+	Approval  string
+	Grant     string
+	Handovers []string
+}
+
+// CutExcluded is one edition that is not authorized and has an approval a grant cut leaves out: the disclosure a
+// reader gets in place of a failing token (identity profile §5.2, C-id-30). Whether the edition once counted for
+// this reader is not recorded anywhere; the view says what a cut excludes now.
+type CutExcluded struct {
+	Edition  string
+	State    EditionState
+	Approval string
+	Grant    string
+	Cuts     []string
 }
 
 // Edition is one proposal of a resource and what became of it.
@@ -199,6 +230,12 @@ type Resource struct {
 	RevokedControllers map[string]string
 	// Contested lists the contested editions by id. A resource with one does not pass verify.
 	Contested []string
+	// CutExcluded lists the editions that are not authorized and have an approval a grant cut leaves out, by
+	// edition then approval. It never changes VerifyExit.
+	CutExcluded []CutExcluded
+	// RecoveryVoided lists the editions that are not authorized and have an approval under a grant a recovery voids,
+	// by edition then approval. It never changes VerifyExit.
+	RecoveryVoided []RecoveryVoided
 	// GenesisControllers and GenesisK are the genesis's authority: what its first editions are evaluated under.
 	GenesisControllers []Controller
 	GenesisK           int
@@ -238,15 +275,71 @@ func (r *Resolver) Resource(id string) (*Resource, bool) {
 	genAuth, _ := authorityOf(g.St.Body, majorOf(g.St))
 	res.GenesisControllers, res.GenesisK = genAuth.controllers, genAuth.k
 
-	// Group approvals by raw body. A string resource field associates retained evidence for display only;
-	// unsupported bodies have not passed the kind's schema and must not supply members or predecessor links.
-	props := map[string]*Edition{}
-	understood := map[string]bool{} // at least one verified, valid approval has schema-checked this exact body
-	alias := map[string]string{}    // approval statement id -> edition id
-	for _, p := range r.byKind["edition"] {
-		if str(p.St.Body, "resource") != id {
-			continue
+	props, alias := r.proposals(id)
+	auth, _ := r.authorize(id, genAuth, props, alias)
+
+	graph := func() map[string]dag.Node {
+		g := map[string]dag.Node{id: {}}
+		for _, eid := range sortedKeys(props) {
+			if props[eid].State == Authorized {
+				g[eid] = dag.Node{Branch: props[eid].Predecessors}
+			}
 		}
+		return g
+	}
+	// Withdrawals: once, to the tips of the graph resolved without them (§8, C-core-85b).
+	for _, tip := range dag.Tips(graph()) {
+		if e, ok := props[tip]; ok && r.withdraw(e, id, auth) {
+			delete(auth, tip)
+		}
+	}
+	final := graph()
+	for _, eid := range sortedKeys(props) {
+		res.Editions = append(res.Editions, props[eid])
+		if props[eid].State == Contested {
+			res.Contested = append(res.Contested, eid)
+		}
+		if props[eid].State != Authorized {
+			for _, a := range props[eid].Approvals {
+				if len(a.CutBy) > 0 {
+					res.CutExcluded = append(res.CutExcluded, CutExcluded{Edition: eid, State: props[eid].State, Approval: a.Statement, Grant: a.Grant, Cuts: a.CutBy})
+				}
+				if len(a.VoidedBy) > 0 {
+					res.RecoveryVoided = append(res.RecoveryVoided, RecoveryVoided{Edition: eid, State: props[eid].State, Approval: a.Statement, Grant: a.Grant, Handovers: a.VoidedBy})
+				}
+			}
+		}
+	}
+	res.Tips = dag.Tips(final)
+	res.Forks = dag.Forks(final)
+	if len(res.Tips) == 1 {
+		res.Current = res.Tips[0]
+		cur := auth[res.Current]
+		usable := 0
+		for _, c := range cur.controllers {
+			// An identity controller's usability is its root's and grants' (identity profile §4), not a key
+			// event's: it is counted usable here, and NoController never reads it as lost.
+			if ev, revoked := r.retiredKey(c.Key); c.Key != "" && revoked {
+				res.RevokedControllers[c.Key] = ev
+			} else {
+				usable++
+			}
+		}
+		res.NoController = usable < cur.k
+	}
+	return res, true
+}
+
+// proposals groups the held approvals of resource id by edition body: every proposed edition with its approvals,
+// members and predecessors, not yet decided (authorize), and the edition each approval statement approves.
+//
+// Group approvals by raw body. A string resource field associates retained evidence for display only;
+// unsupported bodies have not passed the kind's schema and must not supply members or predecessor links.
+func (r *Resolver) proposals(id string) (props map[string]*Edition, alias map[string]string) {
+	props = map[string]*Edition{}
+	understood := map[string]bool{} // at least one verified, valid approval has schema-checked this exact body
+	alias = map[string]string{}     // approval statement id -> edition id
+	for _, p := range r.named("edition", id) {
 		eid := EditionIDOf(p.St)
 		e, ok := props[eid]
 		if !ok {
@@ -282,65 +375,70 @@ func (r *Resolver) Resource(id string) (*Resource, bool) {
 		slices.Sort(e.Predecessors)
 		e.Predecessors = slices.Compact(e.Predecessors)
 	}
+	return props, alias
+}
 
-	// Authorization is a fixed point: a proposal can become an edition only once every predecessor is the
-	// genesis or an edition. Predecessor links go strictly backwards in the set of held bodies (a body names its
-	// predecessors' ids, which are hashes over their bodies), so there are no cycles and this terminates.
-	auth := map[string]authority{id: genAuth}
-	contested := map[string]authority{} // the authority a contested edition would have
-	for changed := true; changed; {
-		changed = false
-		for _, eid := range sortedKeys(props) {
+// authorize decides every proposal of resource id: it sets each one's state and explanation and returns the
+// authority of each edition, and the authority each contested edition would have.
+//
+// Authorization is a fixed point: a proposal can become an edition only once every predecessor is the
+// genesis or an edition. Predecessor links go strictly backwards in the set of held bodies (a body names its
+// predecessors' ids, which are hashes over their bodies), so there are no cycles and this terminates.
+//
+// It runs in rounds. A round evaluates the open proposals in id order against the authority map as it finds
+// it, and the rounds stop after the first in which no proposal reached a terminal state. An evaluation reads
+// only the proposal's own approvals and, for each predecessor, its authority entries and its state (the
+// state is quoted in the explanation of a predecessor that is not an edition). So an evaluation whose
+// predecessors have not changed since the proposal was last evaluated would write what is already there,
+// and is skipped: a round evaluates the proposals one of whose predecessors changed, and the rest keep their
+// last result. Evaluating every open proposal in every round made a chain of n editions cost n rounds of n.
+func (r *Resolver) authorize(id string, genAuth authority, props map[string]*Edition, alias map[string]string) (auth, contested map[string]authority) {
+	auth = map[string]authority{id: genAuth}
+	contested = map[string]authority{}  // the authority a contested edition would have
+	successors := map[string][]string{} // predecessor id -> the proposals naming it
+	due := map[string]bool{}            // the proposals to evaluate in the coming round
+	for eid, e := range props {
+		due[eid] = true
+		for _, p := range e.Predecessors {
+			successors[p] = append(successors[p], eid)
+		}
+	}
+	for {
+		round := sortedKeys(due)
+		next := map[string]bool{}
+		terminal := false
+		for i := 0; i < len(round); i++ {
+			eid := round[i]
 			e := props[eid]
 			if e.State == Authorized || e.State == Invalid || e.State == Contested {
 				continue
 			}
+			before := e.State
 			if r.evaluate(e, auth, contested, props, alias) {
-				changed = true
+				terminal = true
+			}
+			if e.State == before {
+				continue // nothing a successor reads has changed
+			}
+			// its successors are evaluated again: one later in id order in this round, after this proposal (a
+			// full sweep would reach it there and see the new state); one earlier in the next round, if any
+			for _, s := range successors[eid] {
+				switch {
+				case s < eid:
+					next[s] = true
+				case !due[s]:
+					due[s] = true
+					at, _ := slices.BinarySearch(round[i+1:], s)
+					round = slices.Insert(round, i+1+at, s)
+				}
 			}
 		}
-	}
-
-	graph := func() map[string]dag.Node {
-		g := map[string]dag.Node{id: {}}
-		for _, eid := range sortedKeys(props) {
-			if props[eid].State == Authorized {
-				g[eid] = dag.Node{Branch: props[eid].Predecessors}
-			}
+		if !terminal {
+			break
 		}
-		return g
+		due = next
 	}
-	// Withdrawals: once, to the tips of the graph resolved without them (§8, C-core-85b).
-	for _, tip := range dag.Tips(graph()) {
-		if e, ok := props[tip]; ok && r.withdraw(e, id, auth) {
-			delete(auth, tip)
-		}
-	}
-	final := graph()
-	for _, eid := range sortedKeys(props) {
-		res.Editions = append(res.Editions, props[eid])
-		if props[eid].State == Contested {
-			res.Contested = append(res.Contested, eid)
-		}
-	}
-	res.Tips = dag.Tips(final)
-	res.Forks = dag.Forks(final)
-	if len(res.Tips) == 1 {
-		res.Current = res.Tips[0]
-		cur := auth[res.Current]
-		usable := 0
-		for _, c := range cur.controllers {
-			// An identity controller's usability is its root's and grants' (identity profile §4), not a key
-			// event's: it is counted usable here, and NoController never reads it as lost.
-			if ev, revoked := r.retiredKey(c.Key); c.Key != "" && revoked {
-				res.RevokedControllers[c.Key] = ev
-			} else {
-				usable++
-			}
-		}
-		res.NoController = usable < cur.k
-	}
-	return res, true
+	return auth, contested
 }
 
 // evaluate decides one proposal against the authority map. It returns true when the proposal reached a
@@ -475,8 +573,17 @@ func (r *Resolver) approval(p *Placed) Approval {
 		a.Subject = Controller{Identity: g.Identity}
 		switch {
 		case g.Counts:
-		case g.State == policy.ActorDenied && !cutExcluded(g.Reasons):
+		case g.State == policy.ActorDenied:
+			// A denial is a decided answer, a cut's exclusion included: the cut is the root's statement about
+			// its own delegate (profile §1), so the reader does not doubt it. Doubting it let the holder of a
+			// cut key keep a resource at exit 3 for ever.
 			a.Counted, a.Why = false, g.Why
+			if cutExcluded(g.Reasons) {
+				a.CutBy = r.cutsApplied(p, g.Identity, a.Grant)
+			}
+			if hasReasonCode(g.Reasons, "recovery_voided") {
+				a.VoidedBy = r.reasonsRelated(p, "recovery_voided")
+			}
 		default:
 			a.Counted, a.Doubted, a.Why = false, true, g.Why
 		}
@@ -489,8 +596,8 @@ func (r *Resolver) approval(p *Placed) Approval {
 }
 
 // cutExcluded reports whether an evaluator's denial rests on a grant-history cut that leaves the statement out
-// (identity profile §4, §5.2: a cut that removes a required approval makes the edition contested, as a hard
-// revocation's last_good does for a key, claims-model note §4.1).
+// (identity profile §4). It selects the disclosure only (Approval.CutBy): the approval is not counted and not
+// doubted, like every other denial (§5.2, C-id-30).
 func cutExcluded(reasons []string) bool {
 	for _, x := range reasons {
 		if x == "cut_excluded" || strings.HasPrefix(x, "cut_excluded:") {
@@ -498,6 +605,107 @@ func cutExcluded(reasons []string) bool {
 		}
 	}
 	return false
+}
+
+// cutsApplied names the cuts that leave p out: the statements the evaluator's cut_excluded reasons rest on, sorted.
+// An evaluator that does not name them (it is not a policy.ActorReasoner) gets every held cut of the grant.
+func (r *Resolver) cutsApplied(p *Placed, identity, grant string) []string {
+	if _, ok := r.actors.(policy.ActorReasoner); !ok {
+		return r.cutsOf(identity, grant)
+	}
+	return r.reasonsRelated(p, "cut_excluded")
+}
+
+// reasonsRelated lists the statements the evaluator's reasons of one code rest on (policy.ActorReasoner): for
+// cut_excluded the cuts applied, for recovery_voided the handovers whose recovery voids the grant. Nil for an
+// evaluator that does not say.
+func (r *Resolver) reasonsRelated(p *Placed, code string) []string {
+	rr, ok := r.actors.(policy.ActorReasoner)
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, x := range rr.Reasons(p.St) {
+		if x.Code == code && x.Related != "" {
+			out = append(out, x.Related)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// hasReasonCode reports whether an evaluator's reasons (as "code" or "code: detail") carry code.
+func hasReasonCode(reasons []string, code string) bool {
+	for _, x := range reasons {
+		if x == code || strings.HasPrefix(x, code+":") {
+			return true
+		}
+	}
+	return false
+}
+
+// cutsOf lists the held, valid identity_cut statements that name identity and grant, sorted: the candidates, for
+// an evaluator that does not say which cut it applied.
+func (r *Resolver) cutsOf(identity, grant string) []string {
+	var out []string
+	for _, p := range r.byKind["identity_cut"] {
+		if p.St.Status == wire.Valid && str(p.St.Body, "identity") == identity && str(p.St.Body, "grant") == grant {
+			out = append(out, p.St.ID)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// CutEffect is what one cut leaves out of one resource: the editions that are not authorized and have an approval
+// the cut excludes, and the resource's current edition over the same evidence ("" under a FORK).
+type CutEffect struct {
+	Resource string
+	Editions []string
+	Current  string
+}
+
+// CutEffects lists, for one held cut, the resources with an edition it leaves out, by resource id.
+func (r *Resolver) CutEffects(cut string) []CutEffect {
+	r.cutEffectsOnce.Do(r.indexCutEffects)
+	// These slices used to be freshly allocated for every query; do not expose the memo to callers.
+	out := slices.Clone(r.cutEffects[cut])
+	for i := range out {
+		out[i].Editions = slices.Clone(out[i].Editions)
+	}
+	return out
+}
+
+// indexCutEffects transposes resource disclosures into cut disclosures. Each resource is resolved
+// once even when a delivered package carries many cuts; editions retain their former traversal order.
+func (r *Resolver) indexCutEffects() {
+	r.cutEffects = map[string][]CutEffect{}
+	for _, g := range r.byKind["genesis"] {
+		res, ok := r.Resource(g.St.ID)
+		if !ok {
+			continue
+		}
+		byCut := map[string]*CutEffect{}
+		seen := map[string]map[string]bool{}
+		for _, x := range res.CutExcluded {
+			for _, cut := range x.Cuts {
+				if byCut[cut] == nil {
+					byCut[cut] = &CutEffect{Resource: res.ID, Current: res.Current}
+					seen[cut] = map[string]bool{}
+				}
+				if !seen[cut][x.Edition] {
+					byCut[cut].Editions = append(byCut[cut].Editions, x.Edition)
+					seen[cut][x.Edition] = true
+				}
+			}
+		}
+		for cut, e := range byCut {
+			r.cutEffects[cut] = append(r.cutEffects[cut], *e)
+		}
+	}
+	for _, effects := range r.cutEffects {
+		slices.SortFunc(effects, func(a, b CutEffect) int { return strings.Compare(a.Resource, b.Resource) })
+	}
 }
 
 // by is who an approval is from, for display: its signer, and the identity it acts for when it acts for one.
@@ -526,8 +734,8 @@ func (r *Resolver) withdraw(e *Edition, resource string, auth map[string]authori
 	type ctx struct{ signer, grant string }
 	var ws []*Placed
 	wctx := map[string]ctx{}
-	for _, p := range r.byKind["withdraw_approval"] {
-		if str(p.St.Body, "edition") != e.ID || str(p.St.Body, "resource") != resource {
+	for _, p := range r.named("withdraw_approval", resource) {
+		if str(p.St.Body, "edition") != e.ID {
 			continue
 		}
 		switch {
@@ -722,6 +930,12 @@ func (res *Resource) Render() string {
 	}
 	if len(res.Contested) > 0 {
 		fmt.Fprintf(&b, "  contested: %s\n", shorts(res.Contested))
+	}
+	for _, x := range res.CutExcluded {
+		fmt.Fprintf(&b, "  cut excluded: approval %s of %s (%s) is left out by cut %s of grant %s\n", keylog.Short(x.Approval), keylog.Short(x.Edition), x.State, shorts(x.Cuts), keylog.Short(x.Grant))
+	}
+	for _, x := range res.RecoveryVoided {
+		fmt.Fprintf(&b, "  recovery voided: approval %s of %s (%s) is under grant %s, which the recovery handed over in %s voids\n", keylog.Short(x.Approval), keylog.Short(x.Edition), x.State, keylog.Short(x.Grant), shorts(x.Handovers))
 	}
 	for _, c := range sortedKeys(res.RevokedControllers) {
 		fmt.Fprintf(&b, "  controller %s revoked by %s\n", shortKey(c), keylog.Short(res.RevokedControllers[c]))

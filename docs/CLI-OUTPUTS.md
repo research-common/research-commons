@@ -11,6 +11,8 @@ Platforms: Linux and macOS. Windows is not supported: the tool does not build fo
 
 Stability: the `--json` output is not part of the format freeze. It carries no `schema` member yet, and may change when one is added.
 
+Signed fields beside the disclosures: `show`, `list`, `verify` and `explain` of a blob add a `declared_fields` member (an object, empty when nothing is declared) with the signed `authored` fields that are not disclosures: `type`, `description`, `attribution`, `comparator`, `supersedes` and `extends`. Each present field has a `state` token, the default `value` and its `signers`, and `rivals` (signer, statement and value of a claimant outside the default unit); a field with no default has `values` instead, every signed value with its signer and statement. The text output prints the block and, on the licence's lines, the attribution. `supersedes` and `extends` describe the statement's own blob only; the blob they name is not marked superseded. Members were only added.
+
 ## Exit codes
 
 | exit | name | meaning |
@@ -147,6 +149,7 @@ JSON members carrying tokens: `authorship`, `role`, `state`, `grade`, `step`, `q
 | `actor: denied` | label | hub check: the evidence of the change and the base shows the signer does not act for that identity (the reason is named); a label only, the statement is still admitted |
 | `actor: unknown` | label | hub check: the evidence of the change and the base cannot decide whether the signer acts for that identity (the reason is named); a label only, the statement is still admitted |
 | `identity root: ordinary line` | label | hub check: an added statement signed by the root of an identity the change and the base hold, of a kind outside the closed root vocabulary (inception, grants, cuts, describes, anchors, key events); the line and the identity are named: this line stops the identity's delegates' acts from counting. A label only, the statement is still admitted; dropping it before it leaves the change restores the identity |
+| `cut: editions not counted` | label | pull, hub check, push: an added identity_cut that leaves out an approval of an edition, so that the edition is not authorized over the evaluated set; the detail names each resource, how many editions, the resource's current edition and whether this delivery moved it (the count includes editions the cut key signed after the cut, which never counted). A label only: the cut is admitted, and no exit changes |
 | `unreferenced` | label | a blob no statement of the evaluated set names |
 | `unavailable` | label | a statement names a blob neither the package nor the receiver holds |
 | `not held here (policy)` | label | the receiver's policy does not serve the blob a statement names (not_served) |

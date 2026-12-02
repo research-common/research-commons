@@ -18,6 +18,76 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
   gains step 11: a release that changes a hardware connector runs the drill again. The test also ties a report's steps
   to its route and checks its date, commit and the kind of its signed line. Documentation and a test only: no
   command changes.
+
+- The reader evaluates the recoverable-root identity profile (`recoverable-root-v1` on `rc/2`,
+  `docs/DESIGN-notes-recoverable-root-identity.md` §5): an `identity_inception` that commits to a recovery key, and the
+  kinds `identity_succession`, `identity_recovery` and `identity_handover`. A handover carries the signed recovery
+  statement, and the reader judges it from those bytes in the note's order (the commitment first, then the algorithm,
+  the statement's validity, and that the recovery key is no root of the identity), so a holder of the root alone can
+  only make void handovers. Two complete recoveries of one root that differ retire the identity for good; one sets the
+  kept prefix of the replaced root and the next generation. A delegate's act under a grant outside a replaced root's
+  kept prefix is denied `recovery_voided`; the identity's acts after rival recoveries are denied `retired_for_good`; a
+  recovery naming a line the reader does not hold reads unknown (`recovery_unresolved`); a void handover is a
+  warning (`void_handover`). Readers follow at least 64 recoveries of one identity. The 31 scenarios of the note's §6
+  are registered as conformance cases C-id-46 to C-id-76 and built from signed lines. The evaluator version is
+  `identity-model-4`. **No command writes this profile yet** (KNOWN-LIMITS L-24); `fixed-root-v1` is unchanged.
+  A delegate's act is the identity's to answer for only under a grant by a root the identity's own keys name: the
+  inception's signer, or a successor that a root's handover and the committed recovery key's statement both name.
+  A key that has only signed an `identity_succession` naming the identity binds nothing, so a party holding no key
+  of an identity cannot make an approval read as that identity's doubted one. While a chain cannot be read to its
+  end (an unresolved recovery, or more recoveries than the reader follows), such a grant does bind and reads
+  unknown, since a later root cannot then be told from a claimant.
+
+- `show`, `list`, `verify` and `explain` now display the signed fields of an `authored` statement that no view showed: `type`,
+  `description`, `attribution`, `comparator`, `supersedes` and `extends` (#288). Each is read like the licence: the
+  default unit's value with its signer and any rival's value with its signer, or every signed value when there is
+  no default (contested authorship). `--json` gains a `declared_fields` member and nothing existing changes. The
+  text output of all four commands prints the block, and prints the attribution on the licence's lines (`not
+  declared` when a licence has none), so a CC-BY licence is no longer shown without the credit its author signed.
+  `publish` signs a `type` on every `authored` statement, so nearly every blob now prints the block. `supersedes`
+  and `extends` appear on the statement's own blob only; the blob they name is not marked superseded (#8 is
+  undecided). New conformance case C-core-149.
+
+- `internal/hdkey`: BIP-39 and BIP-32 key derivation written on the module's existing dependencies (no new module). It is a library only: no command uses it yet, it reads and writes no key file, and the key and file formats are unchanged. It is checked against the official BIP-39 English vectors, BIP-32 test vectors 1 to 4, and published Ethereum addresses for two well-known test phrases at `m/44'/60'/0'/0/0`; and 25 addresses, among them 24-word phrases at `m/44'/60'/1581'/0/0`, that an independent published implementation (viem) gives for the same phrase and path. BIP-32 test vector 5 (invalid serialisations) is not applicable because no extended-key encoding is implemented.
+
+- `rc-signing-package/2`, key events (#266, route (b); `docs/DESIGN-notes-signing-package-v2.md` §4, §6, §7):
+  `revoke --prepare` and `rotate --prepare --signer <key>` run the command's whole planning step over the store
+  (placement, merges, `last_good`, the successor checks) and write an `rc-signing-package/2` package of the
+  `revoke_key` or `rotate_key` instead of signing; the output prints every tip and, for a revocation, the lines
+  that stop counting, read from the unsigned statement. `log_tips` are the signer's tips in the view the plan was
+  made from. `key sign` (or `key sign --ledger`) signs it where the key is, and `--complete` refuses
+  (`stale-prepare`, exit 1, naming what changed) when the tips held now are not `log_tips`: a new line, a new
+  branch, or a gap that filled; it then runs the plan again and commits only the prepared line, byte for byte the
+  one `revoke --key`, `rotate --key` and `revoke --ledger` sign for the same plan and `--ts`. A `--prev` beside a
+  key-event package must name the line it was prepared on (exit 2 otherwise): a key event is never re-placed.
+  `revoke --complete --escrowed` publishes an escrowed revocation over a log that moved: the signature and the
+  line are checked, the tips and plan are not, and every line that stops counting is listed; `--escrowed` is
+  refused (exit 2) anywhere else. A stale key event's refusal says to delete the signature file unless it is
+  kept as an escrowed revocation. Completing an escrowed revocation the store already holds is refused
+  (`already-held`, exit 1). KNOWN-LIMITS L-22 is closed and removed; KNOWN-LIMITS L-25 records what stays
+  open: bare kinds other than approvals have no package route.
+- `rc-signing-package/2`, bare-key approvals (#266, route (b); `docs/DESIGN-notes-signing-package-v2.md` §3.2, §3.3):
+  `publish --prepare --signer <key>` without `--as` writes an `rc-signing-package/2` package of a bare key's `edition`
+  or `withdraw_approval`, in the major direct signing picks (marker-only `rc/2` for a resource whose genesis is
+  `rc/2`, plain `rc/1` otherwise), with `log_tips` the signer's tips in the store it was prepared on. `key sign` signs
+  it on a machine with no store, and `publish --complete` commits it: the line is byte for byte the one the key file
+  signs at the same `--ts`. `--complete` runs every check of direct signing again over the statements held then
+  (a key that has become an identity's root is `root-ordinary-line`; a key with a key event is
+  `key-already-retired`) and is `stale-prepare`, exit 1, when the signer's log moved; `--prev` naming the line the
+  package was prepared on commits it as a disclosed fork. For an approval `log_tips` is written and not compared
+  (§3.3). Every other bare kind (`authored`, `describes`, a key event through `publish`, ...) is still refused at
+  `--prepare`, exit 2.
+- `rc-signing-package/2`, read side (#266, route (b); `docs/DESIGN-notes-signing-package-v2.md` §2, §3.1, §6):
+  `package show`, `key sign` (with a key file or `--ledger`) and every `--complete` read a `/2` package, which carries
+  a bare key's `edition` or `withdraw_approval` (in `rc/1`, or `rc/2` marker-only) or a key event (`revoke_key`,
+  `rotate_key`), with one more member than `/1`: `log_tips`, the signer's tips where the package was prepared, whose
+  shape is checked and which only a store can compare. The format a package carries must be the one its envelope
+  determines (`package-format-mismatch`, exit 2): the four `/1` actions stay on `/1`, byte for byte. A `/2` package
+  of any other statement is `package-kind-unsupported`, and a format above `/2` is `unsupported-package-format`,
+  naming the tag (both exit 2). `wire.CheckUnsigned` now reads an unsigned `rc/1` envelope too, under the `rc/1`
+  rules. A fixture pins the `/1` packages, signatures and committed lines of all four actions: a `1.0.0-rc.1` build
+  run with the same keys and timestamps produces the same bytes (checked by hand). No signed byte, id or exit code
+  of `/1` changes.
 - `revoke --ledger --ledger-path <path>` and `rotate --ledger --ledger-path <path>`: a Ledger device signs the key's own
   `revoke_key` or `rotate_key` (EIP-191 `personal_sign` over the PAE, reviewed on the device), so a device-held identity
   root can revoke itself, and can sign an escrowed revocation right after inception (#266). The line is byte for byte
@@ -39,6 +109,87 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
   wire format or its documents, or the `rc/1` schema.
 
 ### Fixed
+
+- Six more places where the reader's work grew with the square of the store now grow with the store (#291). None
+  changes an output, a verdict, an id or a byte: each is compared with the walk it replaces, and `hub check`, `pull`
+  and `push` print the same bytes before and after on five store shapes at two sizes.
+  - The admission gate (`pull`, `push`, `hub check`) looked through a key's whole log once for every statement
+    delivered, to find its placement, its refusal and its open fork. It now reads the log once.
+  - A gate checking several grant cuts resolved every collection again for each cut. With 32 cuts, `hub check` took
+    0.6 s and now takes 35 ms.
+  - Reading who says a blob or statement is part of a collection, a collection's completeness claim, the method
+    edition a method observation pins, and a key's credit on a task with many settled submissions each scanned
+    every statement of a kind, or resolved a whole edition chain, once per item. At 512 items these took between
+    11 ms and 7.9 s and now take under 6 ms.
+
+  Measured and not fixed: a run that carries many identity attestations still costs more than linear (0.29 s at
+  512). Not measured: remote hubs over a network, and a delivery that grows together with the store.
+
+- A key's log with many forks that later lines merge again and again no longer makes every command slow (#291).
+  For each line, the reader asked of every pair of the lines it links to whether one was already in the other's
+  history, and walked the whole graph for each answer. A log of 200 forks at one seq followed by 200 lines that
+  each merge all of them took 15 s to analyse, and one of 900 forks and 1,300 merging lines did not finish in 15
+  minutes; anyone with a key can write such a log, and a store that holds it pays the cost on every command. The
+  reader now answers those questions for a whole log in a few passes: the two logs take under 20 ms and 0.4 s (with
+  about 1.2 million links, the second is near the largest such log the line size limit allows). The key-event
+  view walked every line's history as soon as the log held one revocation or rotation, and no longer does.
+  Forks, clearing lines, tips and spans are unchanged: the new analysis is compared with the old one on generated
+  graphs, including missing and duplicate links. No output, verdict, id or byte changes. Still slower than linear,
+  and not changed: a log with lines waiting on a missing line (each one's explanation is computed separately), and
+  a long chain in which every line also merges a much older line.
+
+- **A delegate key that has been cut can no longer keep a collection from passing `verify`** (#285). An approval that
+  an identity's grant cut leaves out now counts toward nothing without doubt: the edition is `unauthorized` or `pending` (it was
+  `contested`), an edition built on it is an `orphan`, `current` is the last authorized edition and `verify` on the
+  resource exits 0 (it exited 3 for as long as the line was held, and whoever held the cut key could add such a line
+  at will). C-id-30 is rewritten. **This changes what a reader answers for statements that already exist; no
+  statement's bytes or id change.** In its place:
+  - the resource view lists each edition that is not authorized and has an approval a cut leaves out, with the
+    approval, the grant and the cut that leaves it out (`cut_excluded`, in `show`, `verify` and `list`). With
+    several cuts of one grant it names the one the evaluator applied;
+  - `pull`, `hub check` and `push` label an added cut that leaves out such an approval, `cut: editions not counted`,
+    naming each resource, how many editions, its current edition and whether the delivery moved it (the count
+    includes editions the cut key signed after the cut). No exit changes;
+  - `publish` warns when an edition names a predecessor that is not an authorized edition in the store.
+  An edition a cut leaves out, pinned by id, still does not pass. Identity state the reader cannot resolve still
+  contests. A plain controller key's revocation still contests, and that has the cost this fix removes for
+  identities: KNOWN-LIMITS L-23 (new) records it, with the advice to name identities as controllers.
+- Reading a store is no longer quadratic in the length of one key's log (#291). Every command that reads a store
+  delivers each held line into its signer's log, and each delivery rebuilt that log's whole view to read one line's
+  verdict; the view's own chaining then looped to a fixed point. A log of 2,000 lines took about 5 s for `status`,
+  `list`, `verify` and `fsck` and about 10 s for `pull`; 4,000 lines took half a minute to a minute. Delivery now
+  computes only the delivered line's own log-relative rule, and the view chains in one pass in seq order: 2,000
+  lines take under half a second, 4,000 under a second. No output, verdict, id or byte changes. `list` over
+  many blobs was a second cause (next entry).
+- `list` is no longer quadratic in the number of blobs held (#291, second cause). Every question the resolver
+  answers about one blob read every statement of a kind in the store: its claims, its holders, the statements
+  held about it, its derivation group, and whether a claim was amended. `list` asks about every blob, so 4,000
+  derived blobs took over two minutes and 8,000 plain ones about 50 s. The resolver now files each statement once,
+  by the blob it names, by what it is about, and by its provenance, and each question reads only its own entries:
+  the same two stores take about 5 s and 6 s, which is the cost of reading the store at all. No output, verdict,
+  id or byte changes. Not examined: stores dominated by observations with corroboration, tasks with many
+  submissions, and collections with many members.
+- The remaining whole-store walks in the resolver, found by measuring one store shape per kind of statement
+  (#291). Each of these cost the square of the store, or worse, and is now linear in it:
+  - every "does this line precede that one" question walked the signer's whole log (claims and amendments, anchor
+    coverage, submissions). A key's chained lines are now numbered once, and the question is two comparisons;
+  - a statement's time bound and its covering anchors read every `anchors` line in the store, and put each
+    covering line to the time verifier again for every statement it covers. They now read the signer's own
+    `anchors` lines, and a line is verified once per command;
+  - a collection or task with a long chain of editions re-evaluated every open edition in every round;
+  - observations read every other observation to find captures of the same referent, the same method edition,
+    and corroborations naming them;
+  - a task read every `submit`, `decide`, `intent`, `progress`, `withdraw`, `grant` and `refutes` in the store,
+    and every `authored` and `observed` for a `fulfills` naming it.
+
+  1,600 statements with an anchor every ten lines: all time bounds took 4.6 s, now 40 ms. A chain of 1,600
+  editions: 490 ms, now 10 ms. No output, verdict, id or byte changes. One walk stays proportional to the size
+  of its own answer and is not changed: the anchors covering a statement when a log holds very many of them.
+- Method-class observations no longer compare each one with every other observation of its method edition
+  (#291). The resolver built that whole list for every observation, so 1,600 observations of one method edition
+  took 1.8 s to resolve and now take 11 ms. A corroboration asks only about the observations in its own
+  comparison data, and now makes those comparisons alone. No output, verdict, id or byte changes. For Go
+  callers of `internal/resolve`: `Observation.Comparability` is now a method; it builds the list on first use.
 
 - `package show`, `key sign --package` and `<command> --complete` refuse an `rc-signing-package/1` package whose envelope
   is not one of the four actions the format carries (an identity's inception, grant or cut, or an act for an identity),
@@ -126,6 +277,31 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
 
 ### Tests
 
+- `RC_GATE_COST=<n> go test ./internal/cli -run '^TestGateCommandCost$' -v` times `hub check --base`,
+  `pull --from-checkout` and `push` to a local directory hub at a size and eight times that size, on stores with one
+  long key log, many keys, many blobs, grant cuts of one identity, and a small delivery onto held history. It is not
+  part of the default run.
+
+- `docs/spec-graph.json` (generated, `spec-graph/0`): every conformance case with the note sections, invariants and
+  worked examples its row names, the output tokens and exit codes its required outcome names, and the tests that
+  declare it. `TestSpecGraphFile` fails when the file is not what the case tables, the notes and the tests generate.
+- A conformance report per release (`conformance-report/0`): `go run ./internal/conformance/report` reads `go test
+  -json` output and writes each case's result in that run, with the revision, version, toolchain and platform. The
+  release workflow attaches and attests it. A case whose declaring test skipped or did not run reads `not run`, never
+  `pass`. Neither file is part of any frozen format.
+
+- The `note` column of the conformance case tables is now checked (`TestNoteColumnPins`): every section, invariant
+  and worked example a row names must exist in the note it names, and every quotation must be found there. The
+  Coverage tables of `docs/CONFORMANCE.md` are generated from that column and a test fails when they drift
+  (`TestCoverageTables`; `RC_UPDATE_DOCS=1` rewrites them). The hand-kept tables had drifted both ways from the
+  rows. Nineteen rows had a quotation that was not the note's words or a section number that belongs to another
+  note; their `note` cells are corrected, and three rows gain a pin their required outcome already states. No
+  scenario or required outcome changed. CONFORMANCE.md now names the fixed-root identity profile, states that a
+  case id is never renumbered or reused, and no longer says that nothing is run; `CONTRIBUTING.md` says how a
+  change travels from note to case to test. A quotation must be whole words of the note, `…` stands for at most
+  twenty omitted words, and curly quotation marks are refused. The task-contracts note writes the case ids it restates
+  in code marks, like every other note that defines no cases, and a test keeps it so.
+
 - Pins two reader behaviours a later identity profile relies on (`TestUnknownInceptionProfile`, `TestUnknownRootKind`): an inception of
   an unknown profile token reads `unsupported` naming the profile and an act under it reads `unknown` with
   `unsupported_identity_profile`; a `fixed-root-v1` inception with an extra member still reads `valid`; an unknown `rc/2` kind on a
@@ -191,6 +367,9 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
   the claims model, with a table mapping the alpha template's fields. Docs only.
 - Documentation: installing from source is `go install ./cmd/commons` from a clone (no branch switch, since `next` is the
   default branch); `go build` stays as the in-place alternative. No byte, identifier or behaviour change.
+- Documentation: `docs/DESIGN-notes-recoverable-root-identity.md`, a **proposal** for an identity profile whose root can be
+  replaced without changing the identity id (a recovery key committed at inception; a recovery needs it and the current
+  root). Not implemented: no reader or writer knows the profile. No byte, identifier or behaviour change.
 - Documentation: KNOWN-LIMITS L-22 records #266: a key held on a device cannot sign a key event or a bare-key statement
   (`revoke` and `rotate` take a key file only; the external-signing package carries identity statements and acts only),
   so a Ledger-held root cannot be revoked from the tool and a device-held controller key cannot approve an edition. The

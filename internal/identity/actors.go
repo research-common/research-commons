@@ -103,28 +103,79 @@ func (a *Actors) Eligible(st *wire.Statement) (identity, state string, why []str
 		}
 		return "", state, why
 	}
-	if !a.bound(held) {
+	if !a.bound(held, r) {
 		return "", state, append(why, "no issuer-authenticated binding of this signer to identity "+short(held.Actor.Identity))
 	}
 	return string(r.Actor.Identity), state, why
 }
 
+// Reasons implements policy.ActorReasoner: each reason of the model's answer for st that rests on a second
+// statement, in the model's order. Nil for a statement the snapshot does not hold.
+func (a *Actors) Reasons(st *wire.Statement) []policy.ActorReason {
+	if st == nil {
+		return nil
+	}
+	if _, ok := a.s.held[st.ID]; !ok {
+		return nil
+	}
+	var out []policy.ActorReason
+	for _, x := range a.s.model.EvaluateWith(identitymodel.ID(st.ID), a.lim).Reasons {
+		if x.Related != "" {
+			out = append(out, policy.ActorReason{Code: x.Code, Related: string(x.Related)})
+		}
+	}
+	return out
+}
+
 // bound reports whether the actor's grant is issuer-authenticated evidence that connects this signer to the
 // identity it names: the identity's inception and the grant are both held and authenticated, the grant is signed
-// by the inception's (root) key, and it names this identity and this signer as delegate. Whether the grant is in
-// force (lineage, cuts, scope, retirement) is the model's answer, not this test's: a bound actor's denial or
-// uncertainty is the identity's to report.
-func (a *Actors) bound(st *wire.Statement) bool {
+// by a root of the identity, and it names this identity and this signer as delegate. Whether the grant is in
+// force (lineage, cuts, scope, retirement, a recovery that voids it) is the model's answer, not this test's: a
+// bound actor's denial or uncertainty is the identity's to report.
+//
+// A root, for this test, is one of:
+//
+//   - the inception's signer, read here from the held inception, so that no model cap unbinds a fixed-root
+//     identity's own grants;
+//   - a key in r.Roots: a successor the identity's root and its committed recovery key have both signed over
+//     (recoverable-root note §5);
+//   - while r.RootsOpen, a key whose own first line is an authenticated identity_succession naming this identity.
+//     The chain was not read to its end, so a later root may be missing from r.Roots, every real later root has
+//     such a line, and the reader cannot tell the two apart: the honest answer for that act is the identity's
+//     unknown, not silence. Only the identity's own keys, or evidence the reader lacks, leave a chain open.
+//
+// Once the chain is read to its end a succession by itself binds nothing. Anyone can sign one, and an act bound
+// on its strength would let a stranger's unknown answer stand as the identity's: a doubted approval contests an
+// edition.
+func (a *Actors) bound(st *wire.Statement, r identitymodel.Result) bool {
 	id, gid := st.Actor.Identity, st.Actor.Grant
 	root, ok := a.s.held[id]
 	if !ok || !a.s.Authenticated(id) || root.Kind != "identity_inception" {
 		return false
 	}
 	g, ok := a.s.held[gid]
-	if !ok || !a.s.Authenticated(gid) || g.Kind != "identity_grant" || g.Signer != root.Signer || g.Body == nil {
+	if !ok || !a.s.Authenticated(gid) || g.Kind != "identity_grant" || g.Body == nil {
 		return false
 	}
-	return idText(g.Body, "identity") == id && text(object(g.Body, "delegate"), "key") == st.Signer
+	if idText(g.Body, "identity") != id || text(object(g.Body, "delegate"), "key") != st.Signer {
+		return false
+	}
+	return g.Signer == root.Signer || slices.Contains(r.Roots, identitymodel.Key(g.Signer)) ||
+		(r.RootsOpen && a.claimsSuccession(g.Signer, id))
+}
+
+// claimsSuccession reports whether key's first line is an identity_succession naming identity that this reader
+// verified and understood: what every later root of a recoverable-root identity has, and what anyone can sign.
+// bound consults it only while the identity's chain is open. A line that is only vouched for (another major, an
+// algorithm the reader lacks) is authenticated bytes with no meaning read, so it claims nothing.
+func (a *Actors) claimsSuccession(key, identity string) bool {
+	for _, s := range a.s.held {
+		if s.Signer == key && s.Seq == 0 && s.Kind == "identity_succession" && s.Verified && s.Status == wire.Valid &&
+			s.Body != nil && idText(s.Body, "identity") == identity {
+			return true
+		}
+	}
+	return false
 }
 
 // NotEstablished is the freshness of every identity answer (the model's word, re-exported: only this adapter

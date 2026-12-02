@@ -44,9 +44,14 @@ External signing (identity profile §8): --prepare <file> --signer <key> writes
 an external-signing package and appends nothing; sign its PAE bytes with the key
 elsewhere, then --complete <file> --signature <file|-> verifies the signature
 over the recomputed bytes, runs every check again, and commits only when your
-log has not moved since (else stale-prepare, exit 1). Only an act (--as) is
-prepared; an authored act needs --no-holds, and its eligibility is read at
---complete.
+log has not moved since (else stale-prepare, exit 1). An act (--as) is prepared
+as rc-signing-package/1; an authored act needs --no-holds, and its eligibility
+is read at --complete.
+
+Without --as, only an edition or a withdraw_approval is prepared, as
+rc-signing-package/2 (a controller key held apart approves through the package),
+in the major direct signing would pick; any other bare kind is refused at
+--prepare.
 
 Signing options:
   --key <file>              the signing key file (else $COMMONS_KEY); there is
@@ -110,11 +115,12 @@ Authored disclosure options:
 
 External signing options:
   --prepare <file>          do not sign: write an external-signing package
-                            (rc-signing-package/1) to this new file: the
-                            unsigned statement, the exact bytes to sign (PAE,
-                            base64), the signer, the proposed id, your log's
-                            head and a summary; needs --signer, takes no --key,
-                            appends nothing; an existing file is never
+                            (rc-signing-package/1, or rc-signing-package/2 for a
+                            bare key's approval or a key event) to this new
+                            file: the unsigned statement, the exact bytes to
+                            sign (PAE, base64), the signer, the proposed id,
+                            your log's head and a summary; needs --signer, takes
+                            no --key, appends nothing; an existing file is never
                             overwritten
   --signer <key>            with --prepare: the public form of the key that will
                             sign (ed25519:<64 hex> or 0x<40 hex>); the algorithm

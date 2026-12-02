@@ -162,6 +162,10 @@ const (
 	LabelActorDenied   = "actor: " + policy.ActorDenied
 	LabelActorUnknown  = "actor: " + policy.ActorUnknown
 	LabelUnpinned      = "unpinned"
+	// LabelCutEditions: an admitted identity_cut that leaves out an approval of an edition, so that the edition
+	// is not authorized over the evaluated set (identity profile §5.2, C-id-30). The moment a cut arrives is the
+	// moment a reader's view of the resource changes, and no exit shows it. A label only (I8).
+	LabelCutEditions   = "cut: editions not counted"
 	LabelUnreferenced  = "unreferenced"
 	LabelUnavailable   = "unavailable"
 	LabelNotHeldHere   = "not held here (policy)"
@@ -445,9 +449,9 @@ func Admit(gate string, pkg Package, held Held, pol *Policy, opt Options) (*Repo
 			// A log-relative refusal is decided below from the view, which every order reaches alike.
 		}
 	}
-	views := map[string]keylog.View{}
+	views := map[string]placement{}
 	for _, k := range logs.Keys() {
-		views[k] = logs.Log(k).View()
+		views[k] = indexPlacement(logs.Log(k).View())
 	}
 	for _, i := range cands {
 		r := &results[i]
@@ -455,7 +459,7 @@ func Admit(gate string, pkg Package, held Held, pol *Policy, opt Options) (*Repo
 			continue
 		}
 		v := views[r.st.Signer]
-		if rf := refusedIn(v, r.ID); rf != nil {
+		if rf := v.refused[r.ID]; rf != nil {
 			r.refuse(rf, "object "+r.Path)
 			continue
 		}
@@ -507,6 +511,48 @@ func Admit(gate string, pkg Package, held Held, pol *Policy, opt Options) (*Repo
 			if r.Verdict == Admitted {
 				resolverChecks(r, res, pol)
 			}
+		}
+	}
+
+	// 5a. What an added cut leaves out, over the evaluated set. before is the resolver over what the receiver
+	// holds now, built only when a cut leaves something out.
+	var before *resolve.Resolver
+	for _, i := range cands {
+		r := &results[i]
+		// a cut the receiver already holds changes nothing in its view: the label marks the arrival
+		if r.Verdict != Admitted || r.st == nil || r.st.Kind != "identity_cut" || r.st.Status != wire.Valid || r.HasLabel(LabelAlreadyHeld) {
+			continue
+		}
+		if res == nil {
+			res = resolver(evaluated, pol)
+		}
+		var parts []string
+		for _, e := range res.CutEffects(r.ID) {
+			// The count includes editions the cut key signed after the cut, which never counted for anyone.
+			// Whether the current edition moved is the fact a receiver acts on, so it is said beside the count:
+			// the resource as the receiver holds it now, against the evaluated set.
+			if before == nil {
+				before = resolver(heldLines, pol)
+			}
+			was := "the resource is not held before this delivery"
+			if b, ok := before.Resource(e.Resource); ok {
+				switch {
+				case b.Current == e.Current:
+					was = "unchanged by this delivery"
+				case b.Current == "":
+					was = "was none (FORK) before this delivery"
+				default:
+					was = "was " + keylog.Short(b.Current) + " before this delivery"
+				}
+			}
+			cur := "none (FORK)"
+			if e.Current != "" {
+				cur = keylog.Short(e.Current)
+			}
+			parts = append(parts, fmt.Sprintf("resource %s: %d edition(s) not counted (%s); current %s, %s", keylog.Short(e.Resource), len(e.Editions), shortList(e.Editions), cur, was))
+		}
+		if len(parts) > 0 {
+			r.label(LabelCutEditions, strings.Join(parts, "; "))
 		}
 	}
 
@@ -781,23 +827,46 @@ func notServedDetail(d, reason string) string {
 	return s
 }
 
-func refusedIn(v keylog.View, id string) *refusal.Refusal {
+// placement indexes the facts needed for every candidate in a key's view. Building this once
+// avoids scanning the whole log (or the same fork's branches) for each delivered statement.
+type placement struct {
+	view    keylog.View
+	lines   map[string]int // a line's index in view.Lines
+	refused map[string]*refusal.Refusal
+	forkAt  map[string]string
+}
+
+func indexPlacement(v keylog.View) placement {
+	p := placement{view: v, lines: make(map[string]int, len(v.Lines)), refused: make(map[string]*refusal.Refusal, len(v.Refused)), forkAt: map[string]string{}}
+	for i, ln := range v.Lines {
+		p.lines[ln.St.ID] = i
+	}
 	for _, x := range v.Refused {
-		if x.St.ID == id {
-			return x.Reason
+		if _, seen := p.refused[x.St.ID]; !seen { // the first entry, as the walk this replaces returned
+			p.refused[x.St.ID] = x.Reason
 		}
 	}
-	return nil
+	for _, f := range v.Forks {
+		if f.ClearedBy != "" {
+			continue
+		}
+		for _, ids := range [][]string{f.Branches, f.Tips} {
+			for _, id := range ids {
+				if _, seen := p.forkAt[id]; !seen {
+					p.forkAt[id] = f.At
+				}
+			}
+		}
+	}
+	return p
 }
 
 // placeLabels adds the labels a placed line carries: detached with its gap, FORK, incoherent, and what the
 // reader could not interpret. None of them refuses (claims-model note §12; wire §6, §7).
-func placeLabels(r *Result, v keylog.View) {
+func placeLabels(r *Result, v placement) {
 	st := r.st
-	for _, ln := range v.Lines {
-		if ln.St.ID != st.ID {
-			continue
-		}
+	if i, ok := v.lines[st.ID]; ok {
+		ln := v.view.Lines[i]
 		if ln.State == keylog.Detached {
 			r.label(LabelDetached, "waiting for "+gapText(ln.Waiting))
 		}
@@ -805,11 +874,8 @@ func placeLabels(r *Result, v keylog.View) {
 			r.label(LabelIncoherent, "ts earlier than its predecessor's")
 		}
 	}
-	for _, f := range v.Forks {
-		if f.ClearedBy == "" && (slices.Contains(f.Branches, st.ID) || slices.Contains(f.Tips, st.ID)) {
-			r.label(LabelFork, "at "+keylog.Short(f.At))
-			break
-		}
+	if at, ok := v.forkAt[st.ID]; ok {
+		r.label(LabelFork, "at "+keylog.Short(at))
 	}
 	switch st.Status {
 	case wire.Unsupported:
@@ -825,6 +891,14 @@ func placeLabels(r *Result, v keylog.View) {
 	if len(st.Unpinned) > 0 {
 		r.label(LabelUnpinned, strings.Join(st.Unpinned, ","))
 	}
+}
+
+func shortList(ids []string) string {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = keylog.Short(id)
+	}
+	return strings.Join(out, ", ")
 }
 
 func gapText(g keylog.Gap) string {

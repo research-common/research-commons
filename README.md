@@ -39,6 +39,10 @@ its **writer**: `commons identity new|grant|cut` administer an identity and `pub
 acts for one, signed from a key file or through an external-signing package (`--prepare`, then `package show` and
 `key sign` on a machine that holds the key and no store, then `--complete`); `key sign --ledger` signs that package
 with a Ledger device running the Ethereum app (tested against a fake of the app and the emulator, and drilled on a physical Nano X; USB on Linux).
+A controller key held apart approves editions the same way: `publish --prepare` without `--as` packages a bare
+key's `edition` or `withdraw_approval` as `rc-signing-package/2` (not frozen), in the major direct signing picks;
+and a key held apart revokes or rotates itself with `revoke --prepare` / `rotate --prepare`, whose `--complete`
+refuses when the log's tips are not the ones reviewed (`revoke --complete --escrowed` publishes an escrowed revocation).
 `show <key>` prints a delegate key's own key events beside every grant naming it and that grant's state; every
 identity answer is relative to the statements held (`freshness: not_established`: no claim that no cut exists).
 `anchor stamp` and `anchor upgrade` write Bitcoin time evidence for your own log through the calendars you name
@@ -173,10 +177,13 @@ data commits onto it, and push again. Pushing straight to the hub's default bran
 | [`docs/DESIGN-notes-execution.md`](docs/DESIGN-notes-execution.md) | sandboxed re-execution |
 | [`docs/DESIGN-notes-bitcoin-time.md`](docs/DESIGN-notes-bitcoin-time.md) | time evidence from Bitcoin |
 | [`docs/DESIGN-notes-fixed-root-identity.md`](docs/DESIGN-notes-fixed-root-identity.md) | the fixed-root identity profile (`rc/2`; reader and writer active, frozen) |
+| [`docs/DESIGN-notes-recoverable-root-identity.md`](docs/DESIGN-notes-recoverable-root-identity.md) | the recoverable-root identity profile (`rc/2`; reader active, no writer yet): an identity whose root can be replaced with a committed cold key |
+| [`docs/DESIGN-notes-signing-package-v2.md`](docs/DESIGN-notes-signing-package-v2.md) | proposal, not implemented: a revised signing package for bare-key approvals, key events and recovery |
 | [`docs/CONFORMANCE.md`](docs/CONFORMANCE.md) | the test plan: every required outcome and what covers it |
 | [`docs/CLI-OUTPUTS.md`](docs/CLI-OUTPUTS.md) | exit codes, state tokens, error shape |
 | [`docs/KNOWN-LIMITS.md`](docs/KNOWN-LIMITS.md) | open gaps, each with a test |
 | [`docs/HARDWARE-COMPATIBILITY.md`](docs/HARDWARE-COMPATIBILITY.md) | hardware signing devices people have tested, the drill, and how to send a report |
+| [`docs/spec-graph.json`](docs/spec-graph.json) | generated: each conformance case with the note sections it pins, the tokens and exit codes it names, and its tests |
 | [`docs/READER-POLICY.md`](docs/READER-POLICY.md) | the reader policy file (`pull --policy`, `verify --policy`) |
 | [`docs/EXEC-POLICY.md`](docs/EXEC-POLICY.md) | the execution policy file (`verify --rerun`, `run`) |
 | [`docs/KEY-FILES.md`](docs/KEY-FILES.md) | the key file format and how to keep keys |
