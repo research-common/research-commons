@@ -35,11 +35,11 @@ var (
 	ErrBadChecksum   = errors.New("hdkey: the phrase's checksum does not match")
 )
 
-// EntropyToMnemonic is not constant-time either: it indexes the word list by secret-dependent values. The same
-// reasoning applies (one-shot command, entropy already in process memory).
-//
 // EntropyToMnemonic encodes 16, 20, 24, 28 or 32 bytes of entropy as 12, 15, 18, 21 or 24 words. The checksum
 // is the first len/4 bits of SHA-256 of the entropy.
+//
+// It is not constant-time: it indexes the word list by secret-dependent values. That is accepted for the reason
+// given at ParseMnemonic.
 func EntropyToMnemonic(entropy []byte) (string, error) {
 	n := len(entropy)
 	if n < 16 || n > 32 || n%4 != 0 {
@@ -67,15 +67,14 @@ func EntropyToMnemonic(entropy []byte) (string, error) {
 	return strings.Join(out, " "), nil
 }
 
-// ParseMnemonic is not constant-time: the word lookups (a map keyed by the word) and the bit loop branch on the
-// phrase. That is accepted because the tool is a one-shot command whose caller already holds the phrase in
-// process memory, and no remote party can time it. It is not suitable behind a service that answers repeated
-// guesses.
-//
 // ParseMnemonic checks a phrase and returns the entropy it encodes. It refuses, in this order: non-ASCII
 // bytes (the English list is ASCII, and refusing avoids carrying a Unicode NFKD table), spacing other than one
 // space between words, a word count other than 12/15/18/21/24, a word not in the list (the list is lowercase,
 // so capitals are refused rather than folded), and a wrong checksum.
+//
+// It is not constant-time: the word lookups (a map keyed by the word) and the bit loop branch on the phrase. That
+// is accepted because the tool is a one-shot command whose caller already holds the phrase in process memory, and
+// no remote party can time it. It is not suitable behind a service that answers repeated guesses.
 func ParseMnemonic(m string) ([]byte, error) {
 	for i := 0; i < len(m); i++ {
 		if m[i] >= 0x80 {

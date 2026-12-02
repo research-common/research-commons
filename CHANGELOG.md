@@ -102,11 +102,14 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
 
 ### Fixed
 
-- `internal/hdkey` no longer leaves copies of key material behind: the temporary private key that secp256k1 builds to
-  get a public key is zeroed, the phrase and salt byte copies made for PBKDF2 are zeroed, and the unused loop counter in
-  `Derive` is gone. The package documentation now states that an invalid derivation step returns `ErrInvalidKey` instead of
-  moving to the next index as BIP-32 describes, and that phrase parsing is not constant-time. Found by an external read of
-  the merged code. No behaviour, output or API changes.
+- `internal/hdkey` zeroes two kinds of copy it used to leave for the garbage collector: the temporary private key
+  that secp256k1 builds to get a public key, and the phrase and salt byte copies made for PBKDF2. The phrase itself is
+  a Go string and cannot be zeroed; the code says so. The unused loop counter in `Derive` is gone. The package
+  documentation now states that an invalid derivation step returns `ErrInvalidKey` instead of moving to the next index
+  as BIP-32 describes, and that phrase parsing is not constant-time. Found by Brandon Curtis in a read of the merged
+  code (#299), which also recomputed the word list, the published vectors and all 28 address vectors independently
+  and found no correctness defect. Zeroing cannot be observed by a test, so none was added. No behaviour, output or
+  API changes.
 - Six more places where the reader's work grew with the square of the store now grow with the store (#291). None
   changes an output, a verdict, an id or a byte: each is compared with the walk it replaces, and `hub check`, `pull`
   and `push` print the same bytes before and after on five store shapes at two sizes.
