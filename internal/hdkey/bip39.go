@@ -35,6 +35,9 @@ var (
 	ErrBadChecksum   = errors.New("hdkey: the phrase's checksum does not match")
 )
 
+// EntropyToMnemonic is not constant-time either: it indexes the word list by secret-dependent values. The same
+// reasoning applies (one-shot command, entropy already in process memory).
+//
 // EntropyToMnemonic encodes 16, 20, 24, 28 or 32 bytes of entropy as 12, 15, 18, 21 or 24 words. The checksum
 // is the first len/4 bits of SHA-256 of the entropy.
 func EntropyToMnemonic(entropy []byte) (string, error) {
@@ -64,6 +67,11 @@ func EntropyToMnemonic(entropy []byte) (string, error) {
 	return strings.Join(out, " "), nil
 }
 
+// ParseMnemonic is not constant-time: the word lookups (a map keyed by the word) and the bit loop branch on the
+// phrase. That is accepted because the tool is a one-shot command whose caller already holds the phrase in
+// process memory, and no remote party can time it. It is not suitable behind a service that answers repeated
+// guesses.
+//
 // ParseMnemonic checks a phrase and returns the entropy it encodes. It refuses, in this order: non-ASCII
 // bytes (the English list is ASCII, and refusing avoids carrying a Unicode NFKD table), spacing other than one
 // space between words, a word count other than 12/15/18/21/24, a word not in the list (the list is lowercase,
@@ -126,7 +134,13 @@ func Seed(mnemonic, passphrase string) ([]byte, error) {
 			return nil, ErrNotASCII
 		}
 	}
-	return pbkdf2.Key([]byte(mnemonic), []byte("mnemonic"+passphrase), 2048, 64, sha512.New), nil
+	// The phrase is a Go string, which cannot be zeroed, so a copy of it stays in memory until the garbage
+	// collector reuses it. The byte copies made here for PBKDF2 are zeroed.
+	pw := []byte(mnemonic)
+	defer Zero(pw)
+	salt := []byte("mnemonic" + passphrase)
+	defer Zero(salt)
+	return pbkdf2.Key(pw, salt, 2048, 64, sha512.New), nil
 }
 
 // Zero overwrites b with zeros. Callers use it on seeds, entropy and keys when done.

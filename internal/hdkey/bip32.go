@@ -48,15 +48,25 @@ func (k *Key) Private() []byte { return append([]byte(nil), k.key[:]...) }
 // ChainCode returns a copy of the 32-byte chain code.
 func (k *Key) ChainCode() []byte { return append([]byte(nil), k.chain[:]...) }
 
+// pubFromScalar returns the compressed public key for s. secp256k1.NewPrivateKey copies the scalar into a new
+// PrivateKey, so that copy is zeroed here before it is dropped; the caller still zeroes its own s.
+func pubFromScalar(s *secp256k1.ModNScalar) *secp256k1.PublicKey {
+	priv := secp256k1.NewPrivateKey(s)
+	defer priv.Zero()
+	return priv.PubKey()
+}
+
 func fromI(i []byte, add *secp256k1.ModNScalar) (*Key, error) {
 	var il secp256k1.ModNScalar
 	if overflow := il.SetByteSlice(i[:32]); overflow {
+		il.Zero()
 		return nil, ErrInvalidKey
 	}
 	if add != nil {
 		il.Add(add)
 	}
 	if il.IsZero() {
+		il.Zero()
 		return nil, ErrInvalidKey
 	}
 	k := &Key{}
@@ -87,7 +97,7 @@ func (k *Key) Child(index uint32) (*Key, error) {
 	} else {
 		var s secp256k1.ModNScalar
 		s.SetBytes(&k.key)
-		pub := secp256k1.NewPrivateKey(&s).PubKey().SerializeCompressed()
+		pub := pubFromScalar(&s).SerializeCompressed()
 		s.Zero()
 		h.Write(pub)
 	}
@@ -104,7 +114,7 @@ func (k *Key) Child(index uint32) (*Key, error) {
 // the same thing for a device and for a phrase. Intermediate keys are zeroed.
 func (k *Key) Derive(p ledger.Path) (*Key, error) {
 	cur := k
-	for n, idx := range p {
+	for _, idx := range p {
 		next, err := cur.Child(idx)
 		if cur != k {
 			cur.Zero()
@@ -113,7 +123,6 @@ func (k *Key) Derive(p ledger.Path) (*Key, error) {
 			return nil, err
 		}
 		cur = next
-		_ = n
 	}
 	if cur == k {
 		c := *k
@@ -127,7 +136,7 @@ func (k *Key) PublicKey() []byte {
 	var s secp256k1.ModNScalar
 	s.SetBytes(&k.key)
 	defer s.Zero()
-	return secp256k1.NewPrivateKey(&s).PubKey().SerializeCompressed()
+	return pubFromScalar(&s).SerializeCompressed()
 }
 
 // Address returns the 20-byte Ethereum address of the key (the module's existing sig.Address).
@@ -135,7 +144,7 @@ func (k *Key) Address() []byte {
 	var s secp256k1.ModNScalar
 	s.SetBytes(&k.key)
 	defer s.Zero()
-	return sig.Address(secp256k1.NewPrivateKey(&s).PubKey())
+	return sig.Address(pubFromScalar(&s))
 }
 
 // DeriveFromMnemonic is the whole chain: phrase and passphrase to seed, seed to master, master to the key at
