@@ -683,6 +683,9 @@ func (v *view) resourceRows() listV {
 		if len(res.CutExcluded) > 0 {
 			row.set("cut_excluded", intV(int64(len(res.CutExcluded))))
 		}
+		if len(res.RecoveryVoided) > 0 {
+			row.set("recovery_voided", intV(int64(len(res.RecoveryVoided))))
+		}
 		l = append(l, row)
 	}
 	return l

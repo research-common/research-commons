@@ -160,7 +160,11 @@ it holds (and, at a gate, the package's).
 - Model `eligible` / `denied` / `unknown` map one to one. A `model_limit` reason is `unknown` whatever else the
   walk found (no partial pass, and no definite denial either).
 - The identity is returned only for a **bound** actor: the named inception and grant are held and authenticated,
-  the grant is signed by the inception's key and names this identity and this signer as delegate. Otherwise `""`
+  the grant is signed by a root of the identity and names this identity and this signer as delegate. A root is
+  the inception's key or, for a recoverable root, a successor the model's chain walk reached (`Result.Roots`: a
+  key the root and the committed recovery key both signed over). An `identity_succession` alone binds nothing,
+  since anyone can sign one, except while the chain could not be read to its end (`Result.RootsOpen`: an
+  unresolved handover or a cap), when a later root cannot be told from a claimant. Otherwise `""`
   (bare statements: `no_identity_actor`; an outsider's header: "no issuer-authenticated binding"), so an unproven
   claim cannot stall the identity it names (profile §5.1). Whether a bound grant is in force is the model's answer.
 - `why` = the model's reasons (`code: detail`), then warnings (`warning code: detail`), so a `delegate_self_event`

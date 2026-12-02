@@ -160,6 +160,21 @@ type Approval struct {
 	// cut of the grant. Such an approval counts toward nothing and is not doubted: the root has said which of the
 	// delegate's lines were its own. Nil otherwise.
 	CutBy []string
+	// VoidedBy lists the handovers whose recovery voids Grant, when the evaluator denies this approval for that
+	// (recoverable-root note §5, RR-28): the grant lies outside the kept prefix of a root a recovery replaced. The
+	// recovery pair has said which of the old root's lines stand, so such an approval counts toward nothing and
+	// is not doubted, as a cut's exclusion does. Nil otherwise.
+	VoidedBy []string
+}
+
+// RecoveryVoided is one edition that is not authorized and has an approval under a grant a recovery voids: the
+// same disclosure as CutExcluded, for the recoverable-root profile (RR-28, C-id-73).
+type RecoveryVoided struct {
+	Edition   string
+	State     EditionState
+	Approval  string
+	Grant     string
+	Handovers []string
 }
 
 // CutExcluded is one edition that is not authorized and has an approval a grant cut leaves out: the disclosure a
@@ -218,6 +233,9 @@ type Resource struct {
 	// CutExcluded lists the editions that are not authorized and have an approval a grant cut leaves out, by
 	// edition then approval. It never changes VerifyExit.
 	CutExcluded []CutExcluded
+	// RecoveryVoided lists the editions that are not authorized and have an approval under a grant a recovery voids,
+	// by edition then approval. It never changes VerifyExit.
+	RecoveryVoided []RecoveryVoided
 	// GenesisControllers and GenesisK are the genesis's authority: what its first editions are evaluated under.
 	GenesisControllers []Controller
 	GenesisK           int
@@ -285,6 +303,9 @@ func (r *Resolver) Resource(id string) (*Resource, bool) {
 			for _, a := range props[eid].Approvals {
 				if len(a.CutBy) > 0 {
 					res.CutExcluded = append(res.CutExcluded, CutExcluded{Edition: eid, State: props[eid].State, Approval: a.Statement, Grant: a.Grant, Cuts: a.CutBy})
+				}
+				if len(a.VoidedBy) > 0 {
+					res.RecoveryVoided = append(res.RecoveryVoided, RecoveryVoided{Edition: eid, State: props[eid].State, Approval: a.Statement, Grant: a.Grant, Handovers: a.VoidedBy})
 				}
 			}
 		}
@@ -560,6 +581,9 @@ func (r *Resolver) approval(p *Placed) Approval {
 			if cutExcluded(g.Reasons) {
 				a.CutBy = r.cutsApplied(p, g.Identity, a.Grant)
 			}
+			if hasReasonCode(g.Reasons, "recovery_voided") {
+				a.VoidedBy = r.reasonsRelated(p, "recovery_voided")
+			}
 		default:
 			a.Counted, a.Doubted, a.Why = false, true, g.Why
 		}
@@ -586,18 +610,38 @@ func cutExcluded(reasons []string) bool {
 // cutsApplied names the cuts that leave p out: the statements the evaluator's cut_excluded reasons rest on, sorted.
 // An evaluator that does not name them (it is not a policy.ActorReasoner) gets every held cut of the grant.
 func (r *Resolver) cutsApplied(p *Placed, identity, grant string) []string {
+	if _, ok := r.actors.(policy.ActorReasoner); !ok {
+		return r.cutsOf(identity, grant)
+	}
+	return r.reasonsRelated(p, "cut_excluded")
+}
+
+// reasonsRelated lists the statements the evaluator's reasons of one code rest on (policy.ActorReasoner): for
+// cut_excluded the cuts applied, for recovery_voided the handovers whose recovery voids the grant. Nil for an
+// evaluator that does not say.
+func (r *Resolver) reasonsRelated(p *Placed, code string) []string {
 	rr, ok := r.actors.(policy.ActorReasoner)
 	if !ok {
-		return r.cutsOf(identity, grant)
+		return nil
 	}
 	var out []string
 	for _, x := range rr.Reasons(p.St) {
-		if x.Code == "cut_excluded" {
+		if x.Code == code && x.Related != "" {
 			out = append(out, x.Related)
 		}
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// hasReasonCode reports whether an evaluator's reasons (as "code" or "code: detail") carry code.
+func hasReasonCode(reasons []string, code string) bool {
+	for _, x := range reasons {
+		if x == code || strings.HasPrefix(x, code+":") {
+			return true
+		}
+	}
+	return false
 }
 
 // cutsOf lists the held, valid identity_cut statements that name identity and grant, sorted: the candidates, for
@@ -889,6 +933,9 @@ func (res *Resource) Render() string {
 	}
 	for _, x := range res.CutExcluded {
 		fmt.Fprintf(&b, "  cut excluded: approval %s of %s (%s) is left out by cut %s of grant %s\n", keylog.Short(x.Approval), keylog.Short(x.Edition), x.State, shorts(x.Cuts), keylog.Short(x.Grant))
+	}
+	for _, x := range res.RecoveryVoided {
+		fmt.Fprintf(&b, "  recovery voided: approval %s of %s (%s) is under grant %s, which the recovery handed over in %s voids\n", keylog.Short(x.Approval), keylog.Short(x.Edition), x.State, keylog.Short(x.Grant), shorts(x.Handovers))
 	}
 	for _, c := range sortedKeys(res.RevokedControllers) {
 		fmt.Fprintf(&b, "  controller %s revoked by %s\n", shortKey(c), keylog.Short(res.RevokedControllers[c]))
