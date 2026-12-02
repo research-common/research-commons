@@ -44,8 +44,14 @@ func beginKeyEvent(c *Ctx, kind string) *Problem {
 		}
 		return beginExternal(c, kind)
 	}
+	// beginExternal's allow-list knows nothing of --escrowed, nor of a dry run beside it (an escrowed revocation's
+	// preview: the lines it would cut, listed before the one write); both are put back below
+	dryVal, dry := c.Flag("dry-run")
 	if esc {
-		delete(c.Flags, "escrowed") // beginExternal's allow-list knows nothing of it; kept on the extSign below
+		delete(c.Flags, "escrowed")
+		if dry {
+			delete(c.Flags, "dry-run")
+		}
 	}
 	if prob := beginExternal(c, kind); prob != nil {
 		return prob
@@ -54,21 +60,31 @@ func beginKeyEvent(c *Ctx, kind string) *Problem {
 	x.escrowed = esc
 	if esc {
 		c.Flags["escrowed"] = ""
+		if dry {
+			c.Flags["dry-run"] = dryVal
+		}
 	}
 	return keyEventFromPackage(c, x)
 }
 
 // keyEventFromPackage sets revoke's or rotate's options from a checked key-event package and records its log_tips.
+// It reads the package object beginExternal checked (x.pkg), never the file a second time, and refuses (bad
+// package, exit 2) a member of the wrong type instead of assuming the check ran.
 func keyEventFromPackage(c *Ctx, x *extSign) *Problem {
-	pkg, prob := readJSONFile(x.complete, "option --complete")
-	if prob != nil {
-		return prob
-	}
-	if pkg.Members["format"] != canon.String(SigningPackageFormat2) {
+	pkg := x.pkg
+	if pkg == nil || pkg.Members["format"] != canon.String(SigningPackageFormat2) {
 		return badPackage("the package is not for this command", "a key event is packaged as "+SigningPackageFormat2, x.complete, "prepare the key event again with this release")
 	}
-	for _, v := range pkg.Members["log_tips"].(canon.Array) {
-		x.pkgTips = append(x.pkgTips, string(v.(canon.String)))
+	tips, ok := pkg.Members["log_tips"].(canon.Array)
+	if !ok {
+		return badPackage("the package's log_tips is not a sorted, duplicate-free set of statement ids", "it is not an array", x.complete, "prepare the key event again")
+	}
+	for i, v := range tips {
+		s, ok := v.(canon.String)
+		if !ok {
+			return badPackage("the package's log_tips is not a sorted, duplicate-free set of statement ids", "entry "+itoa(i)+" is not a statement id", x.complete, "prepare the key event again")
+		}
+		x.pkgTips = append(x.pkgTips, string(s))
 	}
 	x.format = 2
 	if id, ok := pkg.Members["statement"].(canon.String); ok {
@@ -171,6 +187,46 @@ func escrowedPlan(x *extSign, lv keylog.View, chained map[string]*wire.Statement
 		}
 	}
 	return plan, nil
+}
+
+// checkKeyEventHead is §3.3's "the log is not at log_head" for a key event, read from what the package holder cannot
+// edit: the line the signed envelope extends must be a tip of the signer's log held now, and a first-line key event
+// (no prev) needs a log with no line held. The package's log_tips are not signed, and for a hard revocation the
+// statement rebuilds byte for byte however the log moved (its place, merges and last_good come from the envelope),
+// so without this a package whose log_tips were edited to the tips held now would complete over a moved log: an
+// escrowed revocation without --escrowed. A refusal is stale-prepare, exit 1. Nothing for --prepare, an escrowed
+// revocation, or a command not completing a package. checkKeyEventTips stays the finer check (a new branch beside an
+// unchanged head).
+func checkKeyEventHead(c *Ctx, lv keylog.View) *Problem {
+	x := extOf(c)
+	if x == nil || x.complete == "" || x.escrowed {
+		return nil
+	}
+	prev := prevOf(x.key.env)
+	var detail string
+	switch {
+	case prev == "" && (len(lv.Lines) > 0 || len(lv.Retained) > 0):
+		detail = "the key event is the first line of the key's log (it extends no line), and this store now holds lines of the key"
+	case prev != "" && !slices.Contains(lv.Tips, prev):
+		detail = "the key event extends " + prev + ", which is not a tip of your log here (tips held now: " + listOrNone(sortedCopy(lv.Tips)) + ")"
+	default:
+		return nil
+	}
+	next := "prepare the key event again over the statements held now and sign the new package"
+	if x.key.env.Members["kind"] == canon.String("revoke_key") {
+		next += "; to publish this revocation as signed and cut what it cuts, run revoke --complete --escrowed (with --dry-run first to list the lines it would cut)"
+	}
+	return &Problem{Slug: "stale-prepare", Title: "refused: the line the key event extends is not the head of your log here",
+		Class: refusal.Policy, Scope: "this key's log",
+		Detail: detail + "; either lines were added since it was prepared, or it was prepared on purpose below a tip; the signed statement cannot tell which, and the package's log_tips are not signed; a key event cuts every line outside its history, so completing it would cut lines its signature did not cover; nothing was appended",
+		Next:   next + keyEventStaleNote,
+		Peer:   prev, Exit: exitWriterRefused}
+}
+
+func sortedCopy(ids []string) []string {
+	ids = slices.Clone(ids)
+	slices.Sort(ids)
+	return ids
 }
 
 // checkKeyEventTips is §4.2 step 1: the tips of the signer's log held now must be the package's log_tips. A new line,

@@ -228,7 +228,11 @@ func revokeCmd(c *Ctx) (*Obj, int, error) {
 			chained[ln.St.ID] = ln.St
 		}
 	}
-	// a package's key event: the tips are the reviewed ones (rc-signing-package/2 §4.2 step 1)
+	// a package's key event: the signed line it extends is still the head (§3.3), and the tips are the reviewed ones
+	// (rc-signing-package/2 §4.2 step 1)
+	if prob := checkKeyEventHead(c, lv); prob != nil {
+		return nil, 0, prob
+	}
 	if prob := checkKeyEventTips(c, lv); prob != nil {
 		return nil, 0, prob
 	}

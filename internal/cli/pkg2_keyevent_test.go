@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"slices"
@@ -467,5 +469,214 @@ func TestPackage2KeyEventOptions(t *testing.T) {
 	}
 	if r := h.run("revoke", "--complete", rp, "--signature", rsig, "--prev", prevOf(rpkg.Members["envelope"].(*canon.Object))); r.code != ExitOK {
 		t.Fatalf("--complete --prev of the prepared line: %d %s", r.code, r.stdout)
+	}
+}
+
+// editTips rewrites a key-event package's unsigned log_tips (and the summary's tips, which display it) to ids: a
+// package edited after it was prepared. Nothing signed changes.
+func editTips(t *testing.T, pp string, ids ...string) {
+	t.Helper()
+	pkg := readPkg(t, pp)
+	pkg.Members["log_tips"] = tipsValue(ids)
+	pkg.Members["summary"].(*canon.Object).Members["tips"] = tipsValue(ids)
+	writePkg(t, pp, pkg)
+}
+
+// TestPackage2KeyEventHead: C-core-210 (PKG-58). A key event's package is completed only while the line its signed
+// envelope extends is still a tip of the signer's log here, whatever the package's unsigned log_tips say (§3.3). A
+// hard revocation prepared at l0 and signed, with two lines published since and log_tips (and the summary's tips)
+// edited to the new tip, is refused stale-prepare (exit 1, nothing appended) without --escrowed; --escrowed
+// --dry-run lists the lines it would cut and writes nothing; --escrowed completes and lists them. A soft revocation
+// and a rotation with log_tips edited the same way are still refused, appending nothing.
+func TestPackage2KeyEventHead(t *testing.T) {
+	conformance.Covers(t, "C-core-210")
+	h := newKeHome(t, wire.AlgEd25519)
+	l0 := h.line(h.store, "zero")
+	pp, pkg := h.prepare("k.pkg", "revoke", "--reason", "key_compromise", "--last-good", l0, "--ts", keTS)
+	sig := h.signDev(pp)
+	l1 := h.line(h.store, "one")
+	l2 := h.line(h.store, "two")
+	editTips(t, pp, l2)
+	before := storeBytes(t, h.store)
+	r := h.complete([]string{"revoke"}, pp, sig)
+	if r.code != exitWriterRefused || !strings.Contains(r.stdout, "stale-prepare") || !strings.Contains(r.stdout, "not the head of your log") || storeBytes(t, h.store) != before {
+		t.Fatalf("an edited log_tips completes a hard revocation on a moved log: %d %s", r.code, r.stdout)
+	}
+	if !strings.Contains(r.stdout, "escrowed revocation") || !strings.Contains(r.stdout, "--escrowed") {
+		t.Fatalf("the refusal does not say what the signature file can still do: %s", r.stdout)
+	}
+	want := []string{l1, l2}
+	slices.Sort(want)
+	cut := func(r result) []string {
+		got := stopCounting(t, jsonOf(t, r))
+		slices.Sort(got)
+		return got
+	}
+	// --escrowed --dry-run: the lines it would cut, nothing written
+	d := h.run("revoke", "--complete", pp, "--signature", sig, "--escrowed", "--dry-run")
+	if d.code != ExitOK || !slices.Equal(cut(d), want) || !strings.Contains(d.stdout, `"dry_run":true`) || storeBytes(t, h.store) != before {
+		t.Fatalf("--escrowed --dry-run: %d %s", d.code, d.stdout)
+	}
+	e := h.run("revoke", "--complete", pp, "--signature", sig, "--escrowed")
+	if e.code != ExitOK || !slices.Equal(cut(e), want) || lineOf(t, h.store, string(pkg.Members["statement"].(canon.String))) == "" {
+		t.Fatalf("--escrowed does not complete and list the cut lines: %d %s", e.code, e.stdout)
+	}
+
+	succ := func(t *testing.T) string { _, s := newKeyFile(t, t.TempDir(), wire.AlgEd25519); return s }
+	for name, cmd := range map[string][]string{
+		"soft":   {"revoke", "--reason", "superseded", "--ts", keTS},
+		"rotate": {"rotate", "--successor", succ(t), "--ts", keTS},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newKeHome(t, wire.AlgEd25519)
+			h.line(h.store, "zero")
+			pp, _ := h.prepare("k.pkg", cmd...)
+			sig := h.signDev(pp)
+			h.line(h.store, "one")
+			editTips(t, pp, h.line(h.store, "two"))
+			before := storeBytes(t, h.store)
+			if r := h.complete([]string{cmd[0]}, pp, sig); r.code != exitWriterRefused || storeBytes(t, h.store) != before {
+				t.Fatalf("%s with an edited log_tips on a moved log: %d %s", name, r.code, r.stdout)
+			}
+		})
+	}
+}
+
+// TestPackage2KeyEventHeadHonest: an unedited package on a log that did not move completes byte for byte as before
+// the head check (the line revoke --key or rotate --key signs on a twin store), for a hard revocation on a forked
+// log (prev one of two tips), a soft one and a rotation; a first-line key event (log_tips [], no prev) completes on a
+// store holding no line of the key, and is refused stale-prepare once a line of the key is held, even with log_tips
+// edited to it.
+func TestPackage2KeyEventHeadHonest(t *testing.T) {
+	succ := func(t *testing.T) string { _, s := newKeyFile(t, t.TempDir(), wire.AlgEd25519); return s }
+	for name, mk := range map[string]func(t *testing.T, l1 string) []string{
+		"hard on a fork": func(t *testing.T, l1 string) []string {
+			return []string{"revoke", "--reason", "key_compromise", "--last-good", l1, "--prev", l1, "--ts", keTS}
+		},
+		"soft": func(t *testing.T, l1 string) []string {
+			return []string{"revoke", "--reason", "superseded", "--ts", keTS}
+		},
+		"rotate": func(t *testing.T, l1 string) []string {
+			return []string{"rotate", "--successor", succ(t), "--ts", keTS}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newKeHome(t, wire.AlgEd25519)
+			l0 := h.line(h.store, "zero")
+			l1 := h.line(h.store, "one")
+			if name == "hard on a fork" {
+				h.line(h.store, "branch", l0)
+			}
+			cmd := mk(t, l1)
+			twin := copyStore(t, h.store)
+			pp, pkg := h.prepare("k.pkg", cmd...)
+			sig := h.signDev(pp)
+			if r := h.complete([]string{cmd[0]}, pp, sig); r.code != ExitOK {
+				t.Fatalf("honest %s: %d %s", name, r.code, r.stdout)
+			}
+			id := string(pkg.Members["statement"].(canon.String))
+			d := runIn(twin, nil, append(slices.Clone(cmd), "--key", h.keyF, "--json")...)
+			if d.code != ExitOK || firstID(t, jsonOf(t, d)) != id || lineOf(t, h.store, id) != lineOf(t, twin, id) {
+				t.Fatalf("honest %s is not byte for byte the direct line: %d %s", name, d.code, d.stdout)
+			}
+		})
+	}
+	t.Run("first line", func(t *testing.T) {
+		h := newKeHome(t, wire.AlgEd25519)
+		pp, pkg := h.prepare("k.pkg", "revoke", "--reason", "key_compromise", "--last-good", "none", "--ts", keTS)
+		if string(canon.Encode(pkg.Members["log_tips"])) != "[]" {
+			t.Fatalf("log_tips: %s", canon.Encode(pkg.Members["log_tips"]))
+		}
+		sig := h.signDev(pp)
+		other := copyStore(t, h.store)
+		if r := h.complete([]string{"revoke"}, pp, sig); r.code != ExitOK {
+			t.Fatalf("a first-line key event: %d %s", r.code, r.stdout)
+		}
+		// the same package on a store that now holds a line of the key, log_tips edited to that line
+		h.store = other
+		l0 := h.line(other, "zero")
+		editTips(t, pp, l0)
+		before := storeBytes(t, other)
+		if r := h.complete([]string{"revoke"}, pp, sig); r.code != exitWriterRefused || !strings.Contains(r.stdout, "first line") || storeBytes(t, other) != before {
+			t.Fatalf("a first-line key event over a held line: %d %s", r.code, r.stdout)
+		}
+	})
+}
+
+// TestPackage2KeyEventMalformedTips: a key-event package whose log_tips is not an array of statement ids is refused
+// at --complete (exit 2, nothing appended), never a crash. The package is read once; keyEventFromPackage checks the
+// types of what it reads itself, reached directly here because the package check refuses first on the command route.
+func TestPackage2KeyEventMalformedTips(t *testing.T) {
+	h := newKeHome(t, wire.AlgEd25519)
+	h.line(h.store, "zero")
+	pp, pkg := h.prepare("k.pkg", "revoke", "--reason", "superseded", "--ts", keTS)
+	sig := h.sign("k.sig", pkg)
+	before := storeBytes(t, h.store)
+	bads := map[string]canon.Value{
+		"an object": objOf("a", canon.String("b")),
+		"numbers":   canon.Array{canon.Int(1)},
+		"a string":  canon.String(strings.Repeat("a", 64)),
+		"not an id": canon.Array{canon.String("x")},
+	}
+	for name, v := range bads {
+		bad := readPkg(t, pp)
+		bad.Members["log_tips"] = v
+		p := h.path("bad.pkg")
+		writePkg(t, p, bad)
+		if r := h.complete([]string{"revoke"}, p, sig); r.code != ExitDidNotStart || !strings.Contains(r.stdout, "log_tips") {
+			t.Fatalf("log_tips %s: %d %s", name, r.code, r.stdout)
+		}
+		if name == "not an id" {
+			continue // a string, so a type check passes; the shape check above refused it
+		}
+		c := &Ctx{Flags: map[string]string{}}
+		if prob := keyEventFromPackage(c, &extSign{complete: p, pkg: bad}); prob == nil || prob.Exit != ExitDidNotStart {
+			t.Fatalf("keyEventFromPackage with log_tips %s: %v", name, prob)
+		}
+	}
+	if storeBytes(t, h.store) != before {
+		t.Fatal("a refused package changed the store")
+	}
+}
+
+// TestPackage2KeyEventGaps: the package checks of every format reached through revoke --complete and rotate
+// --complete (PKG-03: a /1-tagged key-event package is package-format-mismatch, exit 2, nothing appended), and key
+// sign --expect-pae-sha256 on a /2 key-event package (the prepared digest signs; another refuses, exit 1, writing no
+// signature file).
+func TestPackage2KeyEventGaps(t *testing.T) {
+	h := newKeHome(t, wire.AlgEd25519)
+	h.line(h.store, "zero")
+	_, succ := newKeyFile(t, t.TempDir(), wire.AlgEd25519)
+	for _, cmd := range [][]string{{"revoke", "--reason", "superseded", "--ts", keTS}, {"rotate", "--successor", succ, "--ts", keTS}} {
+		_, pkg := h.prepare(cmd[0]+".pkg", cmd...)
+		sig := h.sign(cmd[0]+".sig", pkg)
+		pkg.Members["format"] = canon.String(SigningPackageFormat)
+		delete(pkg.Members, "log_tips")
+		pkg.Keys = slices.DeleteFunc(slices.Clone(pkg.Keys), func(k string) bool { return k == "log_tips" })
+		p1 := h.path(cmd[0] + "-1.pkg")
+		writePkg(t, p1, pkg)
+		before := storeBytes(t, h.store)
+		if r := h.complete([]string{cmd[0]}, p1, sig); r.code != ExitDidNotStart || !strings.Contains(r.stdout, "package-format-mismatch") || storeBytes(t, h.store) != before {
+			t.Fatalf("%s --complete of a /1-tagged key event: %d %s", cmd[0], r.code, r.stdout)
+		}
+	}
+	pp, pkg := h.prepare("e.pkg", "revoke", "--reason", "superseded", "--ts", keTS)
+	sum := sha256.Sum256(paeOf(t, pkg))
+	dev := newSigningMachine(t)
+	out := filepath.Join(dev.dir, "e.sig")
+	if r := dev.run("key", "sign", "--package", pp, "--key", h.keyF, "--expect-pae-sha256", strings.Repeat("0", 64), "--out", out, "--json"); r.code != ExitWrong {
+		t.Fatalf("key sign of a /2 package with another digest: %d %s", r.code, r.stdout)
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Fatal("a refused key sign wrote a signature file")
+	}
+	if r := dev.run("key", "sign", "--package", pp, "--key", h.keyF, "--expect-pae-sha256", hex.EncodeToString(sum[:]), "--out", out, "--json"); r.code != ExitOK {
+		t.Fatalf("key sign of a /2 package with its digest: %d %s", r.code, r.stdout)
+	}
+	if _, err := os.Stat(out); err != nil {
+		t.Fatal("key sign with the prepared digest wrote no signature file")
+	}
+	if r := dev.run("package", "show", pp, "--expect-pae-sha256", hex.EncodeToString(sum[:]), "--json"); r.code != ExitOK || !strings.Contains(r.stdout, "matches expected") {
+		t.Fatalf("package show of a /2 package with its digest: %d %s", r.code, r.stdout)
 	}
 }

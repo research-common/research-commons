@@ -119,6 +119,8 @@ type extSign struct {
 	escrowed bool
 	// pkgID is the id of the statement a key-event package carries (--complete; checked against the envelope).
 	pkgID string
+	// pkg is the package object read and checked once (--complete); a key event reads its members from it.
+	pkg *canon.Object
 }
 
 func extOf(c *Ctx) *extSign {
@@ -224,7 +226,7 @@ func beginExternal(c *Ctx, kind string) *Problem {
 			Scope: "option --signature", Detail: "checked over the PAE recomputed from the package's envelope, under signer " + st.Signer + " (" + st.Alg + "): " + why + "; nothing was appended",
 			Next: "sign the package's pae bytes (base64-decoded) with the key " + st.Signer + ", unchanged, and give that signature", Peer: sig, Exit: ExitDidNotStart}
 	}
-	x := &extSign{complete: comp, key: &externalKey{signer: st.Signer, alg: st.Alg, sig: sig, env: env}}
+	x := &extSign{complete: comp, key: &externalKey{signer: st.Signer, alg: st.Alg, sig: sig, env: env}, pkg: pkg}
 	c.state = x
 	var setErr *Problem
 	setFlag := func(k, v string) {
