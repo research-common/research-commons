@@ -17,7 +17,7 @@ import (
 
 // keyEventFlags are the options revoke and rotate gain for a package: --prepare, --signer, --complete, --signature;
 // revoke also --escrowed.
-var escrowedFlag = Flag{Name: "escrowed", Help: "with --complete, revoke only: publish an escrowed revocation (signed early, kept offline) over whatever your log has become: the tips and the plan are not checked again, the signature and the line are; every line that stops counting is listed"}
+var escrowedFlag = Flag{Name: "escrowed", Help: "with --complete, revoke only: publish an escrowed revocation (signed early, kept offline) over whatever your log has become: the tips and the plan are not checked again, the signature and the line are; every line that stops counting is listed; with --dry-run, listed only, nothing written"}
 
 // beginKeyEvent reads --prepare / --complete for revoke or rotate (kind revoke_key or rotate_key). With --complete it
 // checks the package and the signature (beginExternal) and sets the command's own options from the package's

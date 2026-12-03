@@ -542,12 +542,13 @@ func TestPackage2KeyEventHead(t *testing.T) {
 	}
 }
 
-// TestPackage2KeyEventHeadHonest: an unedited package on a log that did not move completes byte for byte as before
+// TestPackage2KeyEventHeadHonest: C-core-210 (PKG-58, the first-line half), C-core-211 (PKG-59, the honest half). An unedited package on a log that did not move completes byte for byte as before
 // the head check (the line revoke --key or rotate --key signs on a twin store), for a hard revocation on a forked
 // log (prev one of two tips), a soft one and a rotation; a first-line key event (log_tips [], no prev) completes on a
 // store holding no line of the key, and is refused stale-prepare once a line of the key is held, even with log_tips
 // edited to it.
 func TestPackage2KeyEventHeadHonest(t *testing.T) {
+	conformance.Covers(t, "C-core-210", "C-core-211")
 	succ := func(t *testing.T) string { _, s := newKeyFile(t, t.TempDir(), wire.AlgEd25519); return s }
 	for name, mk := range map[string]func(t *testing.T, l1 string) []string{
 		"hard on a fork": func(t *testing.T, l1 string) []string {
@@ -681,7 +682,7 @@ func TestPackage2KeyEventGaps(t *testing.T) {
 	}
 }
 
-// TestPackage2KeyEventNewTipEdited: the case the head check and the tips check together still let through. A hard
+// TestPackage2KeyEventNewTipEdited: C-core-211 (PKG-59). The case the head check and the tips check together still let through. A hard
 // revocation is prepared on a one-tip log (prev l1) and signed; a branch from l0 arrives, so l1 is still a tip and a
 // new second tip is held; the package's log_tips are edited to list both. The signed statement is byte for byte the
 // one an honest package prepared on that forked log carries (a hard revocation's envelope names its place, merges
@@ -689,6 +690,7 @@ func TestPackage2KeyEventGaps(t *testing.T) {
 // it without refusing the honest package too: it completes and lists the branch among the lines that stop counting.
 // This test records that behaviour (see the signing-package note §3.1); it is not a check that it is wanted.
 func TestPackage2KeyEventNewTipEdited(t *testing.T) {
+	conformance.Covers(t, "C-core-211")
 	h := newKeHome(t, wire.AlgEd25519)
 	l0 := h.line(h.store, "zero")
 	l1 := h.line(h.store, "one")

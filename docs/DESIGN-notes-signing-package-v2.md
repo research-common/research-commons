@@ -5,7 +5,7 @@
 and `revoke --complete --escrowed`): §2, §3, §4, §6 and §7. §5, the recovery statements, is not implemented: the
 reader of the recovery profile is not in the tool yet, and every tag, member, action token, option and refusal slug
 §5 names is a working name until it is. Cases PKG-01 to PKG-07, PKG-10 to PKG-13 and PKG-20 to PKG-30 are
-registered as `C-core-150` to `C-core-171` in `CONFORMANCE.md`; three of them read differently there than in §8.1,
+registered as `C-core-150` to `C-core-171` in `CONFORMANCE.md`, and PKG-58 and PKG-59 as `C-core-210` and `C-core-211`; three of them read differently there than in §8.1,
 and each row says how (PKG-04's example, PKG-25, and PKG-01, which describes an older release and is checked by
 hand). The format is not frozen. Where this note says "the tool does" of §5, read "the tool would do, once it is
 implemented"; where it reports what a released build does today, it says so and names the build.
@@ -137,9 +137,16 @@ every `/2` package has one shape, and `--complete` does not compare it.
 
 `log_tips` is **not a security boundary.** It is not signed, and whoever can edit the package on the store's
 machine can make it match. The boundary is the signed bytes, which already fix `seq`, `prev` and `merges`, and the
-rebuild check of §3.3. `log_tips` exists so that an honest store refuses to append a key event whose effect on
-the log changed after the holder reviewed it (§4.2); editing it cannot make a changed statement pass, because the
-statement is rebuilt from the store's current state and compared byte for byte.
+checks of §3.3 that read only the signed bytes and the store. `log_tips` exists so that an honest store refuses to
+append a key event whose effect on the log changed after the holder reviewed it (§4.2). For most statements,
+editing it cannot make a changed statement pass, because the statement is rebuilt from the store's current state
+and compared byte for byte. A hard revocation is the exception: its place, its merges and `last_good` all come
+from the envelope, so the statement it rebuilds is identical however the log moved. What changes is only its
+effect. For that reason `--complete` of a key event first checks that the line the signed envelope extends (its
+`prev`) is still a tip of the signer's log held now (§4.2 step 0); that check reads nothing the package holder can
+edit. Before it existed, a package whose `log_tips` were edited to the store's tips completed a hard revocation
+over a moved log, as an escrowed revocation (§4.3) would, without `--escrowed` (reported in public issue #305).
+One case remains in which an edited `log_tips` changes the outcome; §4.2 describes it.
 
 The "prepared form" rule of `/1` carries over: the envelope must be exactly what `--prepare` writes for the
 statement it reads as, so a package cannot smuggle an inert member a reader would ignore. Two differences: a
@@ -178,7 +185,7 @@ and refuses unless it is the prepared envelope byte for byte (`stale-prepare`, e
 | action | `--complete` refuses (`stale-prepare`, exit 1) when | why |
 |---|---|---|
 | bare-key `edition`, `withdraw_approval` | the signer's log is not at `log_head` (as `/1`) | the line is ordinary; its effect does not depend on other branches |
-| key event (`revoke_key`, `rotate_key`) | the tips the store holds now are not `log_tips`, **or** the log is not at `log_head` | a key event cuts every line outside its history (claims-model §4.1): a line or tip that arrived after the review would be cut, or kept, without the holder having seen it (§4.2) |
+| key event (`revoke_key`, `rotate_key`) | the log is not at `log_head`: the line the signed envelope extends is not a tip of the signer's log held now (for a first-line key event, the store holds a line of the key); **or** the tips the store holds now are not `log_tips` | a key event cuts every line outside its history (claims-model §4.1): a line or tip that arrived after the review would be cut, or kept, without the holder having seen it (§4.2). The first check reads only the signed envelope and the store, so it holds when `log_tips` was edited |
 | recovery: `identity_succession` | the new root's log is not empty | it must be that key's `seq` 0 |
 | recovery: `identity_recovery` | the recovery key's log holds a line other than this statement | a recovery key signs one statement; another line of it is a second recovery, and an alarm (§5.4). The same statement held already is not stale: completing it again changes nothing |
 | recovery: `identity_handover` | never refused for a moved root log; it warns that the handover forks the root's log | a handover is judged by signature, not by its place in the root's log, so a thief extending the root's log must not be able to block a recovery (§5) |
@@ -224,6 +231,14 @@ even though it cannot recompute it.
 `--complete` checks the package (§3.1) and the signature over the recomputed PAE, takes the writer lock for the
 signer, and then, before anything is appended:
 
+0. **The log is still at the signed head.** The line the envelope extends (its `prev`) must be a tip of the
+   signer's log held now; a key event with no `prev` (the key's first line) needs a store that holds no line of
+   the key. Otherwise `stale-prepare`, exit 1. This is §3.3's "the log is not at `log_head`", read from the
+   signed envelope and the store only. Step 1 compares the store with the package's `log_tips`, which are not
+   signed; for a hard revocation the statement rebuilt in step 2 is identical whether or not the log moved, so
+   without this step an edited `log_tips` would let a hard revocation cut lines signed after it (issue #305).
+   It never refuses an honest package on a log that did not move: there `prev` is one of the tips the package
+   was prepared against.
 1. **The tips are the reviewed ones.** The tips of the signer's log held now must equal `log_tips`. A new line,
    a new branch, or a line that filled a gap (a detached line that now chains) changes the tips; each refuses
    `stale-prepare`, exit 1, naming what changed. This is the check `/1` does not need: for an ordinary line,
@@ -248,6 +263,16 @@ own second machine). The holder approved a list of tips and what happens to each
 Rejected: refusing only when the rebuilt statement differs (it would append a revocation whose consequences the
 holder never saw).
 
+What steps 0 to 2 together still do not catch: a hard revocation prepared on a log with one tip, `prev` that tip;
+a branch then arrives below it, so `prev` is still a tip and a second tip is new; and `log_tips` is edited to list
+both. Step 0 passes (`prev` is a tip), step 1 passes (the edited set is the store's), and step 2 rebuilds the same
+statement. It completes, and the new branch stops counting, listed in the output. No rule over the signed bytes
+and the store can refuse it without refusing an honest package: a hard revocation prepared on that forked log with
+`--prev` naming the same line is the same signed statement, and it must complete. Telling the two apart needs
+something the holder signs that names the reviewed tips. That would change the signed bytes of a hard
+revocation, which this revision does not do; it is recorded here and in PKG-59. The lines that stop counting are
+always listed, so a store operator who edits `log_tips` cuts a branch in the open, not silently.
+
 ### 4.3 Escrowed revocations and the refusal
 
 An escrowed revocation (a `revoke_key` signed early and kept offline, to be published if the key is lost) is
@@ -256,8 +281,10 @@ usually moved, so `--complete` refuses it. That is the right default for a fresh
 an escrowed one, which is meant to be published over whatever the log has become: it was signed on an old head on
 purpose, and every line after it stops counting, as its signer intended.
 
-Proposed: `--complete --escrowed` skips checks 1 and 2 (it still verifies the signature, checks the package, and
+Proposed: `--complete --escrowed` skips checks 1 and 2, and the head check 0 with them (it still verifies the signature, checks the package, and
 reads the line as every reader reads it), and its output lists every line that stops counting before appending.
+`--complete --escrowed --dry-run` lists the same lines and writes nothing, so the holder can see what the one write
+will cut before making it.
 It is refused for anything but a `revoke_key`. Rejected: no escrow route (the holder would then publish the signed
 line by hand, which bypasses every check and every listing; publishing it through the command is safer than not
 offering it). Rejected: making escrow the default (a fresh revocation completed over a moved log would then cut
@@ -545,6 +572,8 @@ commands, with the signing side run on a machine that holds no store (as `TestPa
 | PKG-28 | `--escrowed` on a `rotate_key` or a bare-key package | refused, exit 2 |
 | PKG-29 | `revoke --prepare` for a key the store holds no line of | package written, `warning_key_not_held`; `key sign --ledger` at a path whose address is another key refuses before signing |
 | PKG-30 | The summary of a revoke package: `reason_class` for `key_compromise`, `superseded` and an undocumented token; `tips` equal to `log_tips` | `hard`, `soft`, `hard`; the summary is recomputed from the envelope plus `log_tips` and any edit is refused |
+| PKG-58 | A hard `revoke_key` prepared at head L0 and signed; two lines are then published; the package's `log_tips` and summary `tips` are edited to the new tip. The same edit for a soft revocation and a rotation. A first-line key event (`log_tips` `[]`) completed after a line of the key arrived, `log_tips` edited to it | `--complete` is `stale-prepare`, exit 1, nothing appended, in every case. `--complete --escrowed --dry-run` lists the two lines that would stop counting and writes nothing; `--complete --escrowed` appends the revocation and lists them |
+| PKG-59 | A hard `revoke_key` prepared on a one-tip log (`prev` that tip) and signed; a branch arrives below it; `log_tips` edited to both tips. Beside it, an unedited package for the same hard revocation prepared on the forked log with `--prev` naming that tip, an unedited soft revocation and rotation on a log that did not move, and a first-line key event on a store with no line of the key | the edited package completes, listing the branch in `stop_counting` (§4.2: its signed statement is the honest forked-log package's, so no check over signed bytes and the store can refuse it); the unedited package before the edit is `stale-prepare`, naming the new tip; every honest package completes, byte for byte the line direct signing writes |
 
 **Recovery statements** (only if the recoverable-root profile is adopted)
 

@@ -42,7 +42,8 @@ with a Ledger device running the Ethereum app (tested against a fake of the app 
 A controller key held apart approves editions the same way: `publish --prepare` without `--as` packages a bare
 key's `edition` or `withdraw_approval` as `rc-signing-package/2` (not frozen), in the major direct signing picks;
 and a key held apart revokes or rotates itself with `revoke --prepare` / `rotate --prepare`, whose `--complete`
-refuses when the log's tips are not the ones reviewed (`revoke --complete --escrowed` publishes an escrowed revocation).
+refuses when the line the signed statement extends is no longer a tip of the log, or when the log's tips are not
+the ones reviewed (`revoke --complete --escrowed` publishes an escrowed revocation; add `--dry-run` to list what it cuts).
 `show <key>` prints a delegate key's own key events beside every grant naming it and that grant's state; every
 identity answer is relative to the statements held (`freshness: not_established`: no claim that no cut exists).
 `anchor stamp` and `anchor upgrade` write Bitcoin time evidence for your own log through the calendars you name
