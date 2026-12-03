@@ -178,11 +178,13 @@ data commits onto it, and push again. Pushing straight to the hub's default bran
 | [`docs/DESIGN-notes-execution.md`](docs/DESIGN-notes-execution.md) | sandboxed re-execution |
 | [`docs/DESIGN-notes-bitcoin-time.md`](docs/DESIGN-notes-bitcoin-time.md) | time evidence from Bitcoin |
 | [`docs/DESIGN-notes-fixed-root-identity.md`](docs/DESIGN-notes-fixed-root-identity.md) | the fixed-root identity profile (`rc/2`; reader and writer active, frozen) |
+| [`docs/DESIGN-notes-collection-approval.md`](docs/DESIGN-notes-collection-approval.md) | who must sign a curated edition: an optional signed proposal versus a required pair |
 | [`docs/DESIGN-notes-recoverable-root-identity.md`](docs/DESIGN-notes-recoverable-root-identity.md) | the recoverable-root identity profile (`rc/2`; reader active, no writer yet): an identity whose root can be replaced with a committed cold key |
 | [`docs/DESIGN-notes-signing-package-v2.md`](docs/DESIGN-notes-signing-package-v2.md) | proposal, not implemented: a revised signing package for bare-key approvals, key events and recovery |
 | [`docs/CONFORMANCE.md`](docs/CONFORMANCE.md) | the test plan: every required outcome and what covers it |
 | [`docs/CLI-OUTPUTS.md`](docs/CLI-OUTPUTS.md) | exit codes, state tokens, error shape |
 | [`docs/KNOWN-LIMITS.md`](docs/KNOWN-LIMITS.md) | open gaps, each with a test |
+| [`docs/HARDWARE-COMPATIBILITY.md`](docs/HARDWARE-COMPATIBILITY.md) | hardware signing devices people have tested, the drill, and how to send a report |
 | [`docs/spec-graph.json`](docs/spec-graph.json) | generated: each conformance case with the note sections it pins, the tokens and exit codes it names, and its tests |
 | [`docs/READER-POLICY.md`](docs/READER-POLICY.md) | the reader policy file (`pull --policy`, `verify --policy`) |
 | [`docs/EXEC-POLICY.md`](docs/EXEC-POLICY.md) | the execution policy file (`verify --rerun`, `run`) |

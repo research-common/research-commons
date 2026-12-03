@@ -11,6 +11,14 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
 
 ### Added
 
+- `docs/HARDWARE-COMPATIBILITY.md`: a page of hardware signing devices people have tested (device, firmware, app, host,
+  build, and the result of eight fixed steps), generated from one report file per run in `docs/hardware-reports/`. It
+  records observations, not support. A test checks every report's fields and verifies the signed line a report may
+  carry. An issue form takes reports from people who would rather not open a pull request, and `docs/RELEASING.md`
+  gains step 11: a release that changes a hardware connector runs the drill again. The test also ties a report's steps
+  to its route and checks its date, commit and the kind of its signed line. Documentation and a test only: no
+  command changes.
+
 - The reader evaluates the recoverable-root identity profile (`recoverable-root-v1` on `rc/2`,
   `docs/DESIGN-notes-recoverable-root-identity.md` §5): an `identity_inception` that commits to a recovery key, and the
   kinds `identity_succession`, `identity_recovery` and `identity_handover`. A handover carries the signed recovery
@@ -125,6 +133,14 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
   `revoke --complete` and `rotate --complete`, and `key sign --expect-pae-sha256` on an `rc-signing-package/2`
   package.
 
+- `internal/hdkey` zeroes two kinds of copy it used to leave for the garbage collector: the temporary private key
+  that secp256k1 builds to get a public key, and the phrase and salt byte copies made for PBKDF2. The phrase itself is
+  a Go string and cannot be zeroed; the code says so. The unused loop counter in `Derive` is gone. The package
+  documentation now states that an invalid derivation step returns `ErrInvalidKey` instead of moving to the next index
+  as BIP-32 describes, and that phrase parsing is not constant-time. Found by Brandon Curtis in a read of the merged
+  code (#299), which also recomputed the word list, the published vectors and all 28 address vectors independently
+  and found no correctness defect. Zeroing cannot be observed by a test, so none was added. No behaviour, output or
+  API changes.
 - Six more places where the reader's work grew with the square of the store now grow with the store (#291). None
   changes an output, a verdict, an id or a byte: each is compared with the walk it replaces, and `hub check`, `pull`
   and `push` print the same bytes before and after on five store shapes at two sizes.
