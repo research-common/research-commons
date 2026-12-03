@@ -719,3 +719,24 @@ func TestPackage2KeyEventNewTipEdited(t *testing.T) {
 		t.Fatalf("the cut branch is not listed: %v", got)
 	}
 }
+
+// TestPackage2KeyEventBelowTip: a hard revocation prepared on purpose below the tip of a log that never moves
+// (--prev an earlier line) is signed bytes the store cannot tell from a revocation overtaken by later lines, so the
+// head check refuses it (stale-prepare, nothing appended) and --escrowed publishes it, listing the line it cuts.
+// The package is unedited: this is the one honest package the check turns away, and the note says so (§4.2 step 0).
+func TestPackage2KeyEventBelowTip(t *testing.T) {
+	h := newKeHome(t, wire.AlgEd25519)
+	l0 := h.line(h.store, "zero")
+	l1 := h.line(h.store, "one")
+	pp, pkg := h.prepare("k.pkg", "revoke", "--reason", "key_compromise", "--last-good", l0, "--prev", l0, "--ts", keTS)
+	sig := h.signDev(pp)
+	before := storeBytes(t, h.store)
+	r := h.complete([]string{"revoke"}, pp, sig)
+	if r.code != exitWriterRefused || !strings.Contains(r.stdout, "stale-prepare") || !strings.Contains(r.stdout, "--escrowed") || storeBytes(t, h.store) != before {
+		t.Fatalf("a hard revocation prepared below the tip: %d %s", r.code, r.stdout)
+	}
+	e := h.run("revoke", "--complete", pp, "--signature", sig, "--escrowed")
+	if e.code != ExitOK || !slices.Contains(stopCounting(t, jsonOf(t, e)), l1) || lineOf(t, h.store, string(pkg.Members["statement"].(canon.String))) == "" {
+		t.Fatalf("--escrowed does not publish it and list the cut line: %d %s", e.code, e.stdout)
+	}
+}

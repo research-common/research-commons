@@ -237,8 +237,11 @@ signer, and then, before anything is appended:
    signed envelope and the store only. Step 1 compares the store with the package's `log_tips`, which are not
    signed; for a hard revocation the statement rebuilt in step 2 is identical whether or not the log moved, so
    without this step an edited `log_tips` would let a hard revocation cut lines signed after it (issue #305).
-   It never refuses an honest package on a log that did not move: there `prev` is one of the tips the package
-   was prepared against.
+   An unedited package on a log that did not move completes whenever it was prepared at a tip, which is what
+   `--prepare` does unless `--prev` names a line below one. A hard revocation prepared on purpose below a tip
+   (`--prev <an earlier line>`) is refused here too, although nothing moved: its signed bytes are those of a
+   revocation signed early and overtaken, and the store cannot tell the two apart. It is published with
+   `--escrowed` (§4.3), which lists what it cuts; `revoke --key --prev <line>` signs the same line directly.
 1. **The tips are the reviewed ones.** The tips of the signer's log held now must equal `log_tips`. A new line,
    a new branch, or a line that filled a gap (a detached line that now chains) changes the tips; each refuses
    `stale-prepare`, exit 1, naming what changed. This is the check `/1` does not need: for an ordinary line,

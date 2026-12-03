@@ -109,8 +109,10 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
   the only check: an edited package behaved as `--escrowed` without the flag. `revoke --complete` and `rotate
   --complete` now first check that the line the signed envelope extends is still a tip of the signer's log held
   here (a first-line key event needs a store with no line of the key), and refuse `stale-prepare`, exit 1, nothing
-  appended, otherwise. This check reads only the signed statement and the store. An honest package on a log that
-  did not move completes as before, byte for byte; soft revocations and rotations were already refused in this case
+  appended, otherwise. This check reads only the signed statement and the store. A package prepared at a tip, on a log that
+  did not move, completes as before, byte for byte. One thing that used to complete is now refused: a hard
+  revocation prepared on purpose below a tip (`--prepare --prev <an earlier line>`), whose signed bytes are the same
+  as an overtaken one's; it is published with `--complete --escrowed`, which lists what it cuts; soft revocations and rotations were already refused in this case
   and still are. One case is left, described in `docs/DESIGN-notes-signing-package-v2.md` §4.2: a branch that
   arrives below an unchanged head, with `log_tips` edited to include it, still completes and lists the branch among
   the lines that stop counting, because the signed statement is the same as an honest package's on that forked log.
