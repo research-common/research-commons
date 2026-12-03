@@ -680,3 +680,40 @@ func TestPackage2KeyEventGaps(t *testing.T) {
 		t.Fatalf("package show of a /2 package with its digest: %d %s", r.code, r.stdout)
 	}
 }
+
+// TestPackage2KeyEventNewTipEdited: the case the head check and the tips check together still let through. A hard
+// revocation is prepared on a one-tip log (prev l1) and signed; a branch from l0 arrives, so l1 is still a tip and a
+// new second tip is held; the package's log_tips are edited to list both. The signed statement is byte for byte the
+// one an honest package prepared on that forked log carries (a hard revocation's envelope names its place, merges
+// and last_good, not the tips it was reviewed against), so no rule over the signed bytes and the store can refuse
+// it without refusing the honest package too: it completes and lists the branch among the lines that stop counting.
+// This test records that behaviour (see the signing-package note §3.1); it is not a check that it is wanted.
+func TestPackage2KeyEventNewTipEdited(t *testing.T) {
+	h := newKeHome(t, wire.AlgEd25519)
+	l0 := h.line(h.store, "zero")
+	l1 := h.line(h.store, "one")
+	cmd := []string{"revoke", "--reason", "key_compromise", "--last-good", l1, "--ts", keTS}
+	pp, edited := h.prepare("k.pkg", cmd...)
+	sig := h.signDev(pp)
+	other := copyStore(t, h.store)
+	branch := h.line(other, "branch", l0)
+	deliverLines(t, h.store, []byte(lineOf(t, other, branch)))
+	// the honest package on the forked log: same signed statement
+	_, honest := h.prepare("h.pkg", append(slices.Clone(cmd), "--prev", l1)...)
+	if string(canon.Encode(honest.Members["envelope"])) != string(canon.Encode(edited.Members["envelope"])) {
+		t.Fatal("the honest package on the forked log signs another statement: a rule over the signed bytes could tell them apart")
+	}
+	// unedited: the tips check refuses, naming the new tip
+	before := storeBytes(t, h.store)
+	if r := h.complete([]string{"revoke"}, pp, sig); r.code != exitWriterRefused || !strings.Contains(r.stdout, "new tip") || storeBytes(t, h.store) != before {
+		t.Fatalf("unedited: %d %s", r.code, r.stdout)
+	}
+	editTips(t, pp, l1, branch)
+	r := h.complete([]string{"revoke"}, pp, sig)
+	if r.code != ExitOK {
+		t.Fatalf("edited: %d %s", r.code, r.stdout)
+	}
+	if got := stopCounting(t, jsonOf(t, r)); len(got) != 1 || got[0] != branch {
+		t.Fatalf("the cut branch is not listed: %v", got)
+	}
+}
