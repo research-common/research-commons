@@ -37,7 +37,7 @@ new release candidate, not a silent change. Still provisional: `--json` output (
 active** (`rc/2` statements are verified and identity actors evaluated from the statements you hold), and so is
 its **writer**: `commons identity new|grant|cut` administer an identity and `publish --as <identity> --grant <id>`
 acts for one, signed from a key file or through an external-signing package (`--prepare`, then `package show` and
-`key sign` on a machine that holds the key and no store, then `--complete`); `key sign --ledger` signs that package
+`key sign` on a machine that holds the key and no store, then `--complete`); `key sign --ledger` or `key sign --yubikey` signs that package
 with a Ledger device running the Ethereum app (tested against a fake of the app and the emulator, and drilled on a physical Nano X; USB on Linux and macOS).
 A controller key held apart approves editions the same way: `publish --prepare` without `--as` packages a bare
 key's `edition` or `withdraw_approval` as `rc-signing-package/2` (not frozen), in the major direct signing picks;
