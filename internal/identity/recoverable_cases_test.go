@@ -12,8 +12,8 @@ import (
 	"github.com/research-common/research-commons/internal/wire"
 )
 
-// The recoverable-root profile's conformance cases (recoverable-root note §10, C-id-46 to C-id-76: scenario handles
-// RR-01 to RR-31), each built from signed lines through the production reader and the admission adapter. The
+// The recoverable-root profile's conformance cases (recoverable-root note §10, C-id-46 to C-id-77: scenario handles
+// RR-01 to RR-32), each built from signed lines through the production reader and the admission adapter. The
 // model-level copies are internal/identitymodel/recovery_test.go; these are the signed, end-to-end ones.
 
 // rw builds one scenario's signed statements on a world. Names are generated; the identity is "I".
@@ -146,6 +146,49 @@ func (w *rw) eligibleAt(s *identity.Snapshot, act string, gen uint64) identitymo
 		w.t.Fatalf("%s: generation %d, want %d", act, r.Generation, gen)
 	}
 	return r
+}
+
+// forgedRecovery copies the shape of a signed recovery and its signer string, and nothing its key signed: the body
+// is changed, so the signature no longer verifies. With alg set, the alg member is rewritten and the signature is
+// filler in that algorithm's supposed form. It is what a holder of the root can build from a recovery key's address.
+func (w *rw) forgedRecovery(tmpl, alg string) *canon.Object {
+	f := w.statement(tmpl)
+	f = withField(f, "body", withField(f.Members["body"].(*canon.Object), "note", canon.String("not signed by the recovery key")))
+	if alg != "" {
+		f = withField(withField(f, "alg", canon.String(alg)), "sig", canon.String("mldsa65:"+strings.Repeat("cd", 32)))
+	}
+	return f
+}
+
+func TestRR32KnownAddressUnderAnotherAlgorithm(t *testing.T) {
+	conformance.Covers(t, "C-id-77")
+	setup := func() (w *rw, g, a, rec string) {
+		w = newRW(t)
+		w.inception("R0", "C0")
+		w.delegate("d1")
+		g = w.grant("R0", "I", "d1")
+		a = w.act("d1", "", g)
+		rec = w.recovery("C0", g, w.succession("R1"), "R1", "C1") // signed by C0, not handed over yet
+		return
+	}
+	// (a) Before any recovery: the root's holder knows the recovery key's address and hands over a statement that
+	// names it under an algorithm no reader has. Void. The owner's recovery then completes.
+	w, g, a, rec := setup()
+	w.handoverCarrying("R0", g, w.forgedRecovery(rec, "mldsa-65"))
+	w.voidReported(w.eligibleAt(w.snap(), a, 0))
+	w.handover("R0", g, rec)
+	w.eligibleAt(w.snap(), a, 1)
+	// (b) After a complete recovery, which published the address: a holder of the replaced root does the same. Void;
+	// the identity stays at generation 1.
+	w, g, a, rec = setup()
+	w.handover("R0", g, rec)
+	w.eligibleAt(w.snap(), a, 1)
+	w.handoverCarrying("R0", g, w.forgedRecovery(rec, "mldsa-65"))
+	w.voidReported(w.eligibleAt(w.snap(), a, 1))
+	// The same address under its own algorithm with a signature that does not verify is RR-24 (a): void.
+	w, g, a, rec = setup()
+	w.handoverCarrying("R0", g, w.forgedRecovery(rec, ""))
+	w.voidReported(w.eligibleAt(w.snap(), a, 0))
 }
 
 func (w *rw) voidReported(r identitymodel.Result) {
@@ -531,7 +574,7 @@ func TestRR24CarriedStatementChecksInOrder(t *testing.T) {
 	futureSigner := "mldsa65:" + strings.Repeat("ab", 32)
 	// (c) by the committed key, under an algorithm the reader lacks: unknown. The inception commits to that key.
 	w := newRW(t)
-	w.inceptionCommitting("R0", wire.RecoveryCommitment(futureSigner))
+	w.inceptionCommitting("R0", wire.RecoveryCommitment("mldsa-65", futureSigner))
 	w.delegate("d1")
 	g := w.grant("R0", "I", "d1")
 	a := w.act("d1", "", g)

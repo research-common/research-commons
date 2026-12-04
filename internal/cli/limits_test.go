@@ -575,7 +575,7 @@ var limits = []limit{
 	},
 	{
 		id:  "L-24",
-		gap: "The recoverable-root identity profile (`recoverable-root-v1`) is read and not written: the reader evaluates such an identity, its recoveries and its generations (`docs/DESIGN-notes-recoverable-root-identity.md` §5, conformance cases C-id-46 to C-id-76), but no command creates a `recoverable-root-v1` inception, a recovery key or its commitment, or any of `identity_succession`, `identity_recovery` and `identity_handover`. `identity new` writes `fixed-root-v1` only. Readers ship one release before writers, as for the fixed-root profile",
+		gap: "The recoverable-root identity profile (`recoverable-root-v1`) is read and not written: the reader evaluates such an identity, its recoveries and its generations (`docs/DESIGN-notes-recoverable-root-identity.md` §5, conformance cases C-id-46 to C-id-77), but no command creates a `recoverable-root-v1` inception, a recovery key or its commitment, or any of `identity_succession`, `identity_recovery` and `identity_handover`. `identity new` writes `fixed-root-v1` only. Readers ship one release before writers, as for the fixed-root profile",
 		sources: []limitSource{
 			{file: "docs/DESIGN-notes-recoverable-root-identity.md", says: "No command writes a `recoverable-root-v1` inception"},
 			{file: "CHANGELOG.md", says: "KNOWN-LIMITS L-24"},

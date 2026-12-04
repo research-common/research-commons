@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// The recoverable-root profile's scenarios (recoverable-root note §6, RR-01 to RR-31) at the model level, with
+// The recoverable-root profile's scenarios (recoverable-root note §6, RR-01 to RR-31; RR-32 is about how a commitment is made, which the model does not see) at the model level, with
 // SYNTHETIC ADAPTER ATTESTATIONS as in model_test.go: ids are labels, keys are names, and the commitment of a key
 // is a label the adapter would have computed from its signer string. The signed, end-to-end cases live in
 // internal/identity.

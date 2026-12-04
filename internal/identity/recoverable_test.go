@@ -18,7 +18,7 @@ import (
 func commitments(w *world, names ...string) *canon.Object {
 	var cs []string
 	for _, n := range names {
-		cs = append(cs, wire.RecoveryCommitment(w.signer(n)))
+		cs = append(cs, wire.RecoveryCommitment(w.keys[n].Alg(), w.signer(n)))
 	}
 	return obj("commitments", cs, "rule", obj("any_one", true))
 }
