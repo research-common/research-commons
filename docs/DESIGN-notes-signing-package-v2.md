@@ -288,6 +288,9 @@ Proposed: `--complete --escrowed` skips checks 1 and 2, and the head check 0 wit
 reads the line as every reader reads it), and its output lists every line that stops counting before appending.
 `--complete --escrowed --dry-run` lists the same lines and writes nothing, so the holder can see what the one write
 will cut before making it.
+The same route publishes a hard revocation that was prepared on purpose below a tip (`--prepare --prev <an earlier
+line>`): without `--escrowed` the head check refuses it, because either lines were added since it was prepared or
+it was prepared below a tip, and the signed statement cannot tell which (§4.2, step 0).
 It is refused for anything but a `revoke_key`. Rejected: no escrow route (the holder would then publish the signed
 line by hand, which bypasses every check and every listing; publishing it through the command is safer than not
 offering it). Rejected: making escrow the default (a fresh revocation completed over a moved log would then cut
