@@ -318,7 +318,7 @@ How to read a row:
 Reports for these would fill the largest gaps:
 
 - Ledger Nano S Plus, Flex and Stax as hardware (the Nano S Plus row above is the emulator).
-- A Ledger on macOS or Windows. The USB connector is built for Linux only (L-20).
+- A Ledger on Windows. The USB connector is built for Linux (hidraw) and macOS (IOKit); on Windows --ledger reaches only an emulator (L-20). macOS has one hardware row (Nano X, Ethereum app 1.10.3).
 - Ethereum app versions other than 1.19.3 on hardware.
 - A rejection of a ` + "`revoke`" + ` or ` + "`rotate`" + ` request on hardware.
 - YubiKey firmware 5.7 or later, and the PIV applet.

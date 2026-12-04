@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"runtime"
 	"time"
 
 	"github.com/research-common/research-commons/internal/canon"
@@ -46,7 +47,7 @@ var (
 	ledgerPathFlag = Flag{Name: "ledger-path", Value: "path", Check: checkLedgerPath,
 		Help: "the BIP-32 path of the device's key, m/44'/60'/<account>'/0/<index> (' or h marks hardened); required with --ledger, no default. Use an account that never holds funds: never reuse a payment key as a Commons key"}
 	ledgerDeviceFlag = Flag{Name: "ledger-device", Value: "device", Check: ledger.CheckSpec,
-		Help: "which device: a hidraw node (/dev/hidrawN, Linux) or an emulator's APDU port (tcp:<host>:<port>, no hardware); else $" + LedgerDeviceEnv + ", else the one Ledger attached by USB"}
+		Help: "which device: a hidraw node (/dev/hidrawN, Linux) or an emulator's APDU port (tcp:<host>:<port>, no hardware); else $" + LedgerDeviceEnv + ", else the one Ledger attached by USB (on macOS, where a USB device is not named, attach only one)"}
 	ledgerConfirmFlag = Flag{Name: "ledger-confirm", Help: "show the address on the device and wait for you to confirm it there (recommended once, before an identity's inception)"}
 	ledgerTimeoutFlag = Flag{Name: "ledger-timeout", Value: "duration", Check: checkLedgerTimeout,
 		Help: "how long to wait for you to approve or reject on the device (a Go duration such as 90s or 10m; 1s to 1h); default 10m. Every other exchange with the device waits 10s"}
@@ -61,7 +62,7 @@ func checkLedgerTimeout(v string) error {
 }
 
 const ledgerHelp = " With --ledger the key is a Ledger device running the Ethereum app (tested on the Speculos emulator for Nano S Plus and Nano X, " +
-	"and drilled by hand on a physical Nano X), opened over USB on Linux (hidraw) or as an emulator (tcp:<host>:<port>); " +
+	"and drilled by hand on a physical Nano X), opened over USB on Linux (hidraw) and macOS (IOKit) or as an emulator (tcp:<host>:<port>); " +
 	"on other systems the USB connector is not built. --ledger-path names the key (m/44'/60'/<account>'/0/<index>, no default): " +
 	"use an account that never holds funds. Identity PAEs are typically 300 to 800 bytes; the Ethereum app 1.23 accepts about 7.6 KB (less when a byte is not printable). " +
 	"Finish or reject a review on the device before running another command: the emulator refuses other requests while one is pending (ledger-busy), " +
@@ -142,17 +143,17 @@ func ledgerProblem(err error, what string) *Problem {
 	case ledger.TooLong:
 		p.Title, p.Next = "the device cannot show this message", "this statement is too long to review on the device; sign it with a key file, or write its PAE with package show --pae-out for another signer"
 	case ledger.NoDevice, ledger.MultipleDevice:
-		p.Title, p.Next = "no usable Ledger device", "connect and unlock the device and open the Ethereum app; name it with --ledger-device when several are attached"
+		p.Title, p.Next = "no usable Ledger device", "connect and unlock the device and open the Ethereum app; "+severalHint()
 	case ledger.Unusable:
-		p.Title, p.Next = "the device cannot be opened", "give your user access to the device (Ledger's udev rules on Linux), reconnect it, then run the command again"
+		p.Title, p.Next = "the device cannot be opened", "give your user access to the device (Ledger's udev rules on Linux; on macOS allow the program in System Settings, Privacy & Security), reconnect it, then run the command again"
 	case ledger.Disconnected:
 		p.Title, p.Next = "the device went away", "reconnect and unlock the device, open the Ethereum app, then run the command again"
 	case ledger.Timeout:
-		p.Title, p.Next = "the device did not answer in time", "run the command again and approve or reject on the device within the time allowed"
+		p.Title, p.Next = "the device did not answer in time", "run the command again and approve or reject on the device within the time allowed; if the device was still showing the message, its Ethereum app may be one that shows a long message as it arrives (1.10.3 does): update the app, or sign a short statement"
 	case ledger.NotBuilt:
 		p.Title, p.Next = "the USB connector is not built for this system", "sign the PAE bytes with package show --pae-out and your own signer, or use an emulator (tcp:<host>:<port>)"
 	case ledger.BadDeviceSpec:
-		p.Title, p.Next, p.Exit, p.Class = "not a device", "give --ledger-device /dev/hidrawN or tcp:<host>:<port>", ExitDidNotStart, refusal.Intrinsic
+		p.Title, p.Next, p.Exit, p.Class = "not a device", deviceSpecHint(), ExitDidNotStart, refusal.Intrinsic
 	case ledger.Busy:
 		p.Title, p.Next = "the device is busy", "finish or reject the pending review on the device, then run the command again"
 	case ledger.Interrupted:
@@ -396,4 +397,20 @@ func writeSignature(c *Ctx, res *Obj, st *wire.Statement, out, signature string)
 	}
 	return res.set("written", peerV(out)).
 		set("next", textV("carry the signature file back and run "+completeCommand(st))), ExitOK, nil
+}
+
+// severalHint and deviceSpecHint name the device spec forms this system has: macOS names no USB device, so a user
+// there attaches only one Ledger.
+func severalHint() string {
+	if runtime.GOOS == "darwin" {
+		return "on macOS a USB device is not named: attach only one Ledger"
+	}
+	return "name it with --ledger-device when several are attached"
+}
+
+func deviceSpecHint() string {
+	if runtime.GOOS == "darwin" {
+		return "give no --ledger-device (on macOS the one Ledger attached by USB is used), or tcp:<host>:<port> for an emulator"
+	}
+	return "give --ledger-device /dev/hidrawN or tcp:<host>:<port>"
 }

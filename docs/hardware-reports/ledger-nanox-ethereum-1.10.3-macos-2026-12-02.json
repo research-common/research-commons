@@ -1,0 +1,48 @@
+{
+  "format": "hardware-report/1",
+  "id": "ledger-nanox-ethereum-1.10.3-macos-2026-12-02",
+  "date": "2026-12-02",
+  "by": "brandon-eigenlabs",
+  "source": "contributor",
+  "device": {
+    "vendor": "Ledger",
+    "model": "Nano X",
+    "emulator": false,
+    "firmware": "not recorded",
+    "app": "Ethereum",
+    "app_version": "1.10.3"
+  },
+  "host": {
+    "os": "macOS 27.2",
+    "arch": "arm64"
+  },
+  "tool": {
+    "version": "1.0.0-rc.1",
+    "commit": "f98c1b2"
+  },
+  "route": "connector",
+  "alg": "eip191-secp256k1",
+  "steps": {
+    "read": "pass",
+    "sign": "pass",
+    "reject": "pass",
+    "timeout": "not-run",
+    "disconnect": "not-run",
+    "size": "not-run",
+    "revoke": "pass",
+    "rotate": "pass"
+  },
+  "notes": [
+    "The first hardware run of the macOS USB transport (IOKit, no cgo; pull request #253). The build is the head of #277, which carries #253's commits and next's rc-signing-package/2 route; nothing in #277 is on the Ledger path.",
+    "Sign: an identity inception prepared for the device's key at m/44'/60'/0'/0/0, shown on the device as text, approved, committed, fsck clean. Reject: the same kind of request refused on the device, exit 1, no signature file written.",
+    "Revoke and rotate: through the rc-signing-package/2 route (revoke --prepare, key sign --ledger, revoke --complete; the same for rotate), each committed, fsck clean; a second revoke --complete --escrowed of the same package refused already-held. Details on issue #266.",
+    "Also signed at m/44'/60'/1581'/0/0 (the recoverable-root profile's recovery path): the app showed nothing about the path and the signature verified (issue #274).",
+    "One transient failure in a first session: after three signings in a row, a fourth key sign --ledger failed with 'the device went away: IOHIDDeviceSetReport returned 0xe00002bc' (exit 3, nothing written), and the next request timed out (exit 3, nothing written). A re-run of both steps with the device unlocked and the app open passed; the device's state between the steps was not captured, so whether it had locked or left the app is not known.",
+    "Ethereum app 1.10.3 streams long messages chunk by chunk and shows the message as text; the inception PAE fits in a few screens."
+  ],
+  "links": [
+    "https://github.com/research-common/research-commons/pull/253",
+    "https://github.com/research-common/research-commons/issues/266",
+    "https://github.com/research-common/research-commons/issues/274"
+  ]
+}

@@ -20,6 +20,7 @@ A report that something fails is worth as much as one that it works.
 | Ledger Nano S Plus (emulator) | firmware Speculos emulator; Ethereum 1.23.0 | Ubuntu 24.04 x86_64 | `eip191-secp256k1` | connector | 1.0.0-rc.1 `f48fe26` | pass | pass | pass | pass | pass | pass | pass | pass | signed line (shows a key, not a device) | maintainers, 2026-11-21 | [file](hardware-reports/ledger-nanosp-emulator-ethereum-1.23.0-linux-2026-11-21.json) |
 | Ledger Nano X | firmware not recorded; Ethereum 1.19.3 | Ubuntu 24.04 x86_64 | `eip191-secp256k1` | connector | 0.5.0-alpha.7 `6dc5f1e` | pass | pass | pass | not run | not run | pass | not run | not run | none | maintainers, 2026-11-16 | [file](hardware-reports/ledger-nanox-ethereum-1.19.3-linux-2026-11-16.json) |
 | Ledger Nano X | firmware not recorded; Ethereum 1.19.3 | Ubuntu 24.04 x86_64 | `eip191-secp256k1` | connector | 1.0.0-rc.1 `bf563e0` | pass | pass | pass | pass | pass | not run | pass | pass | none | maintainers, 2026-11-20 | [file](hardware-reports/ledger-nanox-ethereum-1.19.3-linux-2026-11-20.json) |
+| Ledger Nano X | firmware not recorded; Ethereum 1.10.3 | macOS 27.2 arm64 | `eip191-secp256k1` | connector | 1.0.0-rc.1 `f98c1b2` | pass | pass | pass | not run | not run | not run | pass | pass | none | brandon-eigenlabs (reported), 2026-12-02 | [file](hardware-reports/ledger-nanox-ethereum-1.10.3-macos-2026-12-02.json) |
 | Ledger Nano X (emulator) | firmware Speculos emulator; Ethereum 1.23.0 | Ubuntu 24.04 x86_64 | `eip191-secp256k1` | connector | 1.0.0-rc.1 `f48fe26` | pass | pass | pass | pass | pass | pass | pass | pass | signed line (shows a key, not a device) | maintainers, 2026-11-21 | [file](hardware-reports/ledger-nanox-emulator-ethereum-1.23.0-linux-2026-11-21.json) |
 | Yubico YubiKey 5 (USB-C) | firmware 5.4.3; OpenPGP 3.4 | Ubuntu 24.04 x86_64 | `ed25519` | package | 1.0.0-rc.1 `4ba33cf` | n/a | pass | n/a | n/a | n/a | pass | n/a | n/a | none | maintainers, 2026-11-20 | [file](hardware-reports/yubikey-5-5.4.3-openpgp-ed25519-linux-2026-11-20.json) |
 | Yubico YubiKey 5 (USB-C) | firmware 5.4.3; OpenPGP 3.4 | Ubuntu 24.04 x86_64 | `eip191-secp256k1` | package | 1.0.0-rc.1 `4ba33cf` | n/a | pass | n/a | n/a | n/a | n/a | n/a | n/a | none | maintainers, 2026-11-20 | [file](hardware-reports/yubikey-5-5.4.3-openpgp-secp256k1-linux-2026-11-20.json) |
@@ -41,7 +42,7 @@ How to read a row:
 Reports for these would fill the largest gaps:
 
 - Ledger Nano S Plus, Flex and Stax as hardware (the Nano S Plus row above is the emulator).
-- A Ledger on macOS or Windows. The USB connector is built for Linux only (L-20).
+- A Ledger on Windows. The USB connector is built for Linux (hidraw) and macOS (IOKit); on Windows --ledger reaches only an emulator (L-20). macOS has one hardware row (Nano X, Ethereum app 1.10.3).
 - Ethereum app versions other than 1.19.3 on hardware.
 - A rejection of a `revoke` or `rotate` request on hardware.
 - YubiKey firmware 5.7 or later, and the PIV applet.
