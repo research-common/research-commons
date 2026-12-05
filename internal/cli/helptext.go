@@ -141,7 +141,8 @@ var commandGroups = []struct {
 	{"Read", []string{"list", "show", "explain", "verify"}},
 	{"Publish and keys", []string{"publish", "publish task", "publish grant", "key new", "key show", "key sign",
 		"package show", "rotate", "revoke"}},
-	{"Identity", []string{"identity new", "identity grant", "identity cut"}},
+	{"Identity", []string{"identity new", "identity grant", "identity cut", "identity succession", "identity recover", "identity handover",
+		"recovery new", "recovery commitment", "recovery check"}},
 	{"Exchange", []string{"pull", "push", "fetch", "hub check"}},
 	{"Run", []string{"run"}},
 	{"Anchors", []string{"anchor stamp", "anchor upgrade", "anchor status", "anchor headers sync"}},
@@ -259,7 +260,7 @@ func init() {
 		{"Execution options", []string{"exec-policy", "input", "publish", "request-log"}},
 		{"Per-output options (each value is <output>=<value>)", append([]string{"of", "media-type"}, disclosures...)},
 	}
-	for _, n := range []string{"identity new", "identity grant", "identity cut"} {
+	for _, n := range []string{"identity new", "identity grant", "identity cut", "identity succession", "identity recover", "identity handover"} {
 		c := commandByName(n)
 		if c == nil {
 			continue

@@ -249,6 +249,12 @@ older one), so the bound is two files; §7 declares `history: on (8 MiB × 2, ro
 leaves `journal/` out, and `pull` of a store directory or archive skips both files and reports them as skipped. The
 `history` command is their only reader; a test guards that no other code names them.
 
+A store also keeps **local records** under `local/`: files a command keeps for this store alone, such as the
+recovery prepared for an identity and generation (signing-package note §5.4). They are never transported, like the
+history: `pull` of a store directory or archive skips each regular file under `local/` and reports it as skipped
+(anything else there is refused like any path outside the data surface), and `hub check` refuses one committed to a
+hub as outside the data surface.
+
 ## 4. Concurrent writers
 
 ### 4.1 Per-key logs and sequence

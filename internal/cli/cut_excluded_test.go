@@ -24,7 +24,7 @@ func TestCutKeyCannotHoldResource(t *testing.T) {
 	for _, alg := range []string{wire.AlgEd25519, wire.AlgEIP191} {
 		t.Run(alg, func(t *testing.T) {
 			root, a, b, reader := newIDHome(t, alg), newIDHome(t, alg), newIDHome(t, alg), newIDHome(t, alg)
-			ident := string(root.ok("identity", "new").Members["identity"].(canon.String))
+			ident := string(root.ok("identity", "new", "--profile", "fixed-root-v1").Members["identity"].(canon.String))
 			a.pullFrom(root)
 			gid := firstID(t, a.ok("publish", "--draft", a.file("g.json", `{"kind":"genesis","body":{"type":"collection","name":"readings","controllers":[{"identity":"`+ident+`"}],"rule":{"any_one":true}}}`)))
 			b0 := firstID(t, b.ok("publish", "--kind", "authored", "--content", b.file("b0", "b's first line"), "--licence", "CC0-1.0"))

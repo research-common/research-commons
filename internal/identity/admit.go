@@ -487,3 +487,24 @@ func InRootVocabulary(st *wire.Statement) bool {
 	c.Verified = true
 	return identitymodel.InRootVocabulary(translate(&c, false).Event)
 }
+
+// InIdentityRootVocabulary is InRootVocabulary for the identity whose inception is inception: the inception's profile
+// decides (identitymodel.InProfileRootVocabulary), so a recoverable-root identity's root may also sign its handover and
+// a fixed-root identity's root may not. An inception that does not read valid, or whose profile this build does not
+// read, has no vocabulary: nothing is in it. The writer's refusal, show's ordinary_root_lines and hub check's label
+// all ask this, so they cannot disagree with the reader's root walk about a handover.
+func InIdentityRootVocabulary(inception, st *wire.Statement) bool {
+	if st == nil || st.Status != wire.Valid || inception == nil || inception.Status != wire.Valid || inception.Kind != "identity_inception" {
+		return false
+	}
+	p := identitymodel.UnknownProfile
+	switch text(inception.Body, "profile") {
+	case wire.FixedRootProfile:
+		p = identitymodel.FixedRoot
+	case wire.RecoverableRootProfile:
+		p = identitymodel.RecoverableRoot
+	}
+	c := *st
+	c.Verified = true
+	return identitymodel.InProfileRootVocabulary(p, translate(&c, false).Event)
+}

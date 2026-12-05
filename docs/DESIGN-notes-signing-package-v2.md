@@ -2,9 +2,18 @@
 
 **Status: implemented except §5.** The tool reads and writes `rc-signing-package/2` for a bare key's approvals
 (`publish --prepare` without `--as`) and for key events (`revoke --prepare`, `rotate --prepare`, their `--complete`,
-and `revoke --complete --escrowed`): §2, §3, §4, §6 and §7. §5, the recovery statements, is not implemented: the
-reader of the recovery profile is not in the tool yet, and every tag, member, action token, option and refusal slug
-§5 names is a working name until it is. Cases PKG-01 to PKG-07, PKG-10 to PKG-13 and PKG-20 to PKG-30 are
+and `revoke --complete --escrowed`): §2, §3, §4, §6 and §7. Of §5, the recovery statements, the read side is
+implemented: `package show`, `key sign` and `--complete` read a package of an `identity_succession`, an
+`identity_recovery` or an `identity_handover`, print the §6 summaries (action tokens `succession`, `recovery`,
+`handover`) and run the store-free checks of §5.2 (cases C-core-191, C-core-195, C-core-199, C-core-200; the exit-3
+stop of §5.2 step 2 has the slug `carried-signature-unchecked`). Steps 1 to 3 of §5.1, §5.3 and §5.4 are implemented by
+`identity succession`, `identity recover` and `identity handover` (cases C-core-190, C-core-192 to C-core-194,
+C-core-196 to C-core-198, C-core-202 to C-core-204); the prepared recovery is recorded under the store's
+`local/recovery-prepared/` directory, which no transfer command reads. Step 4, keep-and-cut, is implemented by
+`identity cut --prepare --under <handover package>` (`--after` chains each further cut) and `identity handover`'s
+`--cut` and `--cut-signature`, which append the handover and its cuts in one write (cases C-core-201, C-core-205 to
+C-core-207). The recovery key signs its package from a typed phrase with `key sign --phrase` (cases C-core-208,
+C-core-209), on a machine that holds no store. Cases PKG-01 to PKG-07, PKG-10 to PKG-13 and PKG-20 to PKG-30 are
 registered as `C-core-150` to `C-core-171` in `CONFORMANCE.md`, and PKG-58 and PKG-59 as `C-core-210` and `C-core-211`; three of them read differently there than in §8.1,
 and each row says how (PKG-04's example, PKG-25, and PKG-01, which describes an older release and is checked by
 hand). The format is not frozen. Where this note says "the tool does" of §5, read "the tool would do, once it is
@@ -445,6 +454,12 @@ built so that a second, different one is never made by accident:
   same (same successor, `last_good` and next commitment), and refuses when they differ (exit 1, naming the
   recorded package). Before C has signed, the recorded package can be discarded by an explicit option, since an
   unsigned package binds nobody.
+- **Signing directly is held to the same rule.** `identity recover` with the recovery key on the store's machine
+  (a key file, a device, a typed phrase) reads the same record: the recorded inputs go ahead, since two
+  signatures over one effect are no rivals (RR-07), and different inputs are refused, exit 1, naming the recorded
+  package, unless the holder says with the same explicit option that the recorded package was never signed. A
+  package on its way to the offline machine and a direct signature of something else are the accident this
+  section exists to stop. `--dry-run` discards nothing.
 - **Once a signature by C is held, nothing discards it.** `--complete` commits the recovery statement, and from
   then on `--prepare` of a different recovery for that identity and generation is refused, with no option to
   override: the way forward is the handover of the recovery already signed. The store cannot know whether the
@@ -593,13 +608,14 @@ commands, with the signing side run on a machine that holds no store (as `TestPa
 | PKG-45 | `package show` of a handover | prints `recovery_commitment` computed from the carried statement's signer, equal to the inception's commitment |
 | PKG-46 | `--prepare` of a recovery whose kept prefix holds (a) a raw key event of the root, (b) an ordinary statement by the root | refused, exit 1, naming the line; no package written (the profile reads such a recovery as void: RR-19, RR-25) |
 | PKG-47 | `--prepare` of a recovery run twice for one identity and generation: (a) same inputs, (b) another `last_good`, before the recovery key signed, (c) the same after its signature is held | (a) the same package; (b) refused, exit 1, naming the recorded package, until that package is discarded; (c) refused, with no option that overrides |
+| PKG-60 | A recovery is prepared and recorded; `identity recover` is then run with the recovery key's file: (a) another `last_good`, (b) the same with the discard option and `--dry-run`, (c) the recorded inputs at another `ts`. In a second store, (d) another `last_good` with the discard option | (a) refused, exit 1, naming the recorded package, nothing signed or written; (b) reports what would be signed and which package would be discarded, and the record stays; (c) signed and appended: one effect; the recorded package completed afterwards is refused as a second line of the key (PKG-44); (d) signed and appended, the record removed, the output naming the discarded package |
 | PKG-48 | The same recovery package signed twice and completed twice | one statement, one id; the second `--complete` changes nothing (RR-07) |
 | PKG-49 | A recovery package whose signer is the successor it names; a handover package whose carried statement is signed by the handover's signer | malformed, exit 2, on `package show`, `key sign` and `--complete`; nothing signed (RR-30) |
 | PKG-50 | A handover package whose carried statement is under an algorithm the build cannot verify | exit 3 on `package show`, `key sign` and `--complete`; nothing signed. `package show` still prints `recovery_commitment`, computed first |
 | PKG-51 | Keep-and-cut: a cut prepared with `--under` the handover package, signed by the new root, and given to the handover's `--complete` | one write appends the handover and the cut; at no point does the store hold the handover without the cut. With the cut's signature wrong or its grant outside the kept prefix: exit 1 or 2, nothing appended, the handover included |
 | PKG-52 | A held handover the profile reads as void, at `--complete` of another handover for the same root | not a rival: no refusal, the void one is reported |
 | PKG-53 | `--prepare` of a recovery whose `--signer` is (a) a key at a wrong derivation path, (b) the recovery key of an earlier generation, (c) the right key written with upper-case hex | (a), (b) refused, exit 1: the commitment is not the one in force; (c) the signer string is not canonical: exit 2. Nothing written. The same check refuses a handover whose carried statement fails it, at `--prepare` and at `--complete` |
-| PKG-54 | `--prepare` of a recovery whose successor is (a) a recovery key the identity has used, (b) the key its own next commitment names | refused, exit 1, naming the key; nothing written (RR-31) |
+| PKG-54 | `--prepare` of a recovery whose successor is (a) a recovery key the identity has used, (b) the key its own next commitment names | refused, exit 1, without printing the key's address or its commitment (it has not signed yet); nothing written (RR-31) |
 | PKG-56 | `identity cut --prepare --under` a handover package, naming (a) a grant the recovery voids, (b) a grant the kept prefix keeps, with the handover package not yet signed by the root | (a) refused at prepare, exit 1, nothing written; (b) a package is written: the handover's signature is not needed to prepare a cut |
 | PKG-57 | Three cuts prepared under one handover; the second cut's signature is wrong at the handover's `--complete` | nothing appended; after the second and third are prepared and signed again, one write appends the handover and all three |
 | PKG-55 | `identity cut --prepare --under` a handover package, with the handover never completed | the cut's package and signature change no answer in any store: the new root is no root without the handover |

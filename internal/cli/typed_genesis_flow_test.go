@@ -17,7 +17,7 @@ func TestIdentityControlledCollectionFlow(t *testing.T) {
 	for _, alg := range []string{wire.AlgEd25519, wire.AlgEIP191} {
 		t.Run(alg, func(t *testing.T) {
 			root := newIDHome(t, alg)
-			ident := string(root.ok("identity", "new").Members["identity"].(canon.String))
+			ident := string(root.ok("identity", "new", "--profile", "fixed-root-v1").Members["identity"].(canon.String))
 			worker := newIDHome(t, alg)
 			worker.pullFrom(root)
 			c := worker.file("c0", "worker first line")

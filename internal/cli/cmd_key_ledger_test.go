@@ -103,7 +103,7 @@ func TestLedgerKeySignEndToEnd(t *testing.T) {
 				return runLedger(machine.dir, dev.Opener(nil), machine.env, append([]string{"key", "sign", "--package", pp, "--ledger", "--ledger-path", ledgerTestPath}, extra...)...)
 			}
 
-			newCmd := append([]string{"identity", "new"}, ts...)
+			newCmd := append([]string{"identity", "new", "--profile", "fixed-root-v1"}, ts...)
 			pp, pkg := root.prepare("new.pkg", newCmd...)
 			// a dry run checks the device and the address, and asks for nothing
 			if r := sign(pp, "--out", filepath.Join(machine.dir, "dry.sig"), "--dry-run", "--json"); r.code != ExitOK || jsonOf(t, r).Members["signed"] != canon.Bool(false) || dev.Signed != 0 {
@@ -181,10 +181,10 @@ func TestLedgerKeySignAborts(t *testing.T) {
 	dev := ledgertest.New("abort")
 	root := newLedgerHome(t, dev)
 	machine := newSigningMachine(t)
-	pp, pkg := root.prepare("new.pkg", "identity", "new", "--ts", "2026-11-16T00:00:00Z")
+	pp, pkg := root.prepare("new.pkg", "identity", "new", "--profile", "fixed-root-v1", "--ts", "2026-11-16T00:00:00Z")
 	h := sha256.Sum256(paeOf(t, pkg))
 	edHome := newExtHome(t, wire.AlgEd25519)
-	edPkg, _ := edHome.prepare("ed.pkg", "identity", "new", "--ts", "2026-11-16T00:00:00Z")
+	edPkg, _ := edHome.prepare("ed.pkg", "identity", "new", "--profile", "fixed-root-v1", "--ts", "2026-11-16T00:00:00Z")
 	base := []string{"key", "sign", "--package", pp, "--ledger", "--ledger-path", ledgerTestPath}
 	n := 0
 	cases := []struct {
@@ -322,7 +322,7 @@ func TestLedgerInterruptedReview(t *testing.T) {
 	dev := ledgertest.New("intr")
 	root := newLedgerHome(t, dev)
 	machine := newSigningMachine(t)
-	pp, _ := root.prepare("new.pkg", "identity", "new", "--ts", "2026-11-16T00:00:00Z")
+	pp, _ := root.prepare("new.pkg", "identity", "new", "--profile", "fixed-root-v1", "--ts", "2026-11-16T00:00:00Z")
 	base := []string{"key", "sign", "--package", pp, "--ledger", "--ledger-path", ledgerTestPath}
 	for _, human := range []bool{false, true} {
 		f := ledgertest.New("intr")
@@ -406,7 +406,7 @@ func TestLedgerCompromisedStoreHost(t *testing.T) {
 	dev := ledgertest.New("host")
 	root := newLedgerHome(t, dev)
 	machine := newSigningMachine(t)
-	pp, pkg := root.prepare("new.pkg", "identity", "new", "--ts", "2026-11-16T00:00:00Z")
+	pp, pkg := root.prepare("new.pkg", "identity", "new", "--profile", "fixed-root-v1", "--ts", "2026-11-16T00:00:00Z")
 	good := sha256.Sum256(paeOf(t, pkg))
 	other := newExtHome(t, wire.AlgEIP191)
 	mutated := func(name string, f func(p *canon.Object)) string {
@@ -417,7 +417,7 @@ func TestLedgerCompromisedStoreHost(t *testing.T) {
 		return path
 	}
 	// an honest-looking package for other bytes: the host prepared a different inception (another ts)
-	otherPP, _ := root.prepare("other.pkg", "identity", "new", "--ts", "2026-11-16T00:00:01Z")
+	otherPP, _ := root.prepare("other.pkg", "identity", "new", "--profile", "fixed-root-v1", "--ts", "2026-11-16T00:00:01Z")
 	cases := []struct {
 		name, pkg string
 		extra     []string

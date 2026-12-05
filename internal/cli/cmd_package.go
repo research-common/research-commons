@@ -56,8 +56,8 @@ func init() {
 		Flags: []Flag{
 			{Name: "package", Value: "file", Help: "the package written by --prepare; checked exactly as package show checks it, and refused, nothing written, when any derived member differs"},
 			{Name: "key", Value: "file", Help: "the key file (else $" + KeyEnv + "); its signer must be the package's signer"},
-			ledgerFlag, ledgerPathFlag, ledgerDeviceFlag, ledgerTimeoutFlag,
-			{Name: "out", Value: "file|-", Help: "the new file to write the signature to (never overwritten); - (the default) writes the signature line to standard output and the summary to standard error"},
+			ledgerFlag, ledgerPathFlag, ledgerDeviceFlag, ledgerTimeoutFlag, phraseFlag,
+			{Name: "out", Value: "file|-", Help: "the new file to write the signature to (never overwritten; mode 0600 for an identity_recovery package, 0644 otherwise, less the umask); - (the default) writes the signature line to standard output and the summary to standard error"},
 			expectPAEFlag,
 			{Name: "dry-run", Help: "check the package and the key and print what would be signed; sign nothing, write nothing"},
 		},
@@ -73,7 +73,10 @@ func init() {
 			"before the device is asked, standard error shows what it will display: the PAE's length, that it is shown as text starting \"DSSEv1 \", and the EIP-191 message hash the device shows when its \"display hash\" setting is on. " +
 			"You approve on the device; the signature is verified as every reader verifies it before it is written. A refusal on the device is exit 1; a locked device, a closed app, " +
 			"a review already pending on the device, a message too long for the app, a refused request, a disconnect or a timeout (--ledger-timeout, default 10m) is exit 3. Every one writes nothing. --dry-run with --ledger checks the package, the app and the address and asks for no signature. " +
-			"The Ledger connector is the only hardware or wallet connector; --complete, identity and publish never open a device.",
+			"The Ledger connector is the only hardware or wallet connector; --complete, identity and publish never open a device. " +
+			"With --phrase it signs an identity_recovery package with the recovery key typed as its 24-word phrase at this terminal (echo off), derived at " + RecoveryPath + ": the fallback for a recovery key with no hardware wallet, on a machine offline for the purpose. " +
+			"The key exists in memory for the one signature and is then zeroed. The phrase is never an argument, an environment variable or a file; without an interactive terminal, or with --json, it is refused (exit 2). " +
+			"A live network interface (read from the kernel's interface list on Linux) is warned about and never refused; on any other system the live network check did not run, and a warning says so. A phrase whose key is not the package's signer is exit 2, nothing signed; any other package is exit 2.",
 		Run: keySignCmd})
 }
 
@@ -128,6 +131,12 @@ func completeCommand(st *wire.Statement) string {
 		return "commons revoke --complete <package> --signature <file|-> (an escrowed revocation: add --escrowed)"
 	case "rotate_key":
 		return "commons rotate --complete <package> --signature <file|->"
+	case kindSuccession:
+		return "commons identity succession --complete <package> --signature <file|->"
+	case kindRecovery:
+		return "commons identity recover --complete <package> --signature <file|->"
+	case kindHandover:
+		return "commons identity handover --complete <package> --signature <file|->"
 	}
 	if st.Actor == nil {
 		return "commons publish --complete <package> --signature <file|->"
@@ -231,6 +240,11 @@ func packageShowCmd(c *Ctx) (*Obj, int, error) {
 	if expecting {
 		out.set("pae_check", textV("pae sha256: matches expected"))
 	}
+	if p := carriedUnverifiable(st.Statement, "argument file", path); p != nil {
+		// §5.2 step 2: the commitment (step 1) is printed in the summary; the carried signature could not be checked,
+		// so the package is shown and the exit is 3; no PAE file is written
+		return out.set("carried_check", textV(p.Detail)).set("next", textV(p.Next)), ExitCouldNot, nil
+	}
 	if paeOut != "" {
 		// only after every check passed: the bytes are the recomputed PAE (equal to the decoded pae member), no newline
 		if p := writeNewFile(paeOut, st.SignedString, "option --pae-out", "pae-file-exists", "a PAE file is never overwritten"); p != nil {
@@ -281,6 +295,15 @@ func keySignCmd(c *Ctx) (*Obj, int, error) {
 			return nil, 0, prob
 		}
 	}
+	if p := carriedUnverifiable(st.Statement, "option --package", path); p != nil {
+		return nil, 0, p
+	}
+	if _, ph := c.Flag("phrase"); ph {
+		if lo != nil {
+			return nil, 0, conflicting("phrase", "--phrase and --ledger both name the key", "--phrase reads the recovery key at the terminal", "drop one of them")
+		}
+		return keySignPhrase(c, st, path, out, dry)
+	}
 	if lo != nil {
 		return keySignLedger(c, lo, st, path, out, dry)
 	}
@@ -319,7 +342,12 @@ func keySignCmd(c *Ctx) (*Obj, int, error) {
 
 // writeNewFile writes b to a new file at path (never overwriting), synced; on failure nothing is left behind.
 func writeNewFile(path string, b []byte, scope, existsSlug, existsDetail string) *Problem {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	return writeNewFileMode(path, b, 0o644, scope, existsSlug, existsDetail)
+}
+
+// writeNewFileMode is writeNewFile with the mode the file is created with (less the umask).
+func writeNewFileMode(path string, b []byte, mode os.FileMode, scope, existsSlug, existsDetail string) *Problem {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		if errors.Is(err, os.ErrExist) {
 			return usage(existsSlug, "the file already exists", existsDetail+"; nothing was written", scope, "name a new file", path)

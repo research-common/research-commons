@@ -39,7 +39,7 @@ func copyStore(t *testing.T, from string) string {
 func TestRevokeLedger(t *testing.T) {
 	dev := ledgertest.New("revoke")
 	h := newLedgerHome(t, dev)
-	inc := runIn(h.store, nil, "identity", "new", "--key", h.keyF, "--json")
+	inc := runIn(h.store, nil, "identity", "new", "--profile", "fixed-root-v1", "--key", h.keyF, "--json")
 	if inc.code != ExitOK {
 		t.Fatalf("inception: %d %s", inc.code, inc.stdout)
 	}
@@ -92,7 +92,7 @@ func TestRotateLedger(t *testing.T) {
 	h := newLedgerHome(t, dev)
 	if r := runIn(h.store, nil, "publish", "--kind", "describes", "--of", strings.Repeat("a", 64), "--key", h.keyF, "--json"); r.code != ExitOK {
 		// any first line of the device key's log will do; fall back to an inception when describes needs more
-		if r2 := runIn(h.store, nil, "identity", "new", "--key", h.keyF, "--json"); r2.code != ExitOK {
+		if r2 := runIn(h.store, nil, "identity", "new", "--profile", "fixed-root-v1", "--key", h.keyF, "--json"); r2.code != ExitOK {
 			t.Fatalf("first line: %d %s / %d %s", r.code, r.stdout, r2.code, r2.stdout)
 		}
 	}
@@ -122,7 +122,7 @@ func TestRotateLedger(t *testing.T) {
 func TestKeyEventLedgerOptions(t *testing.T) {
 	dev := ledgertest.New("opts")
 	h := newLedgerHome(t, dev)
-	if r := runIn(h.store, nil, "identity", "new", "--key", h.keyF, "--json"); r.code != ExitOK {
+	if r := runIn(h.store, nil, "identity", "new", "--profile", "fixed-root-v1", "--key", h.keyF, "--json"); r.code != ExitOK {
 		t.Fatal(r.stdout)
 	}
 	before := storeBytes(t, h.store)
@@ -159,7 +159,7 @@ func TestKeyEventLedgerWrongKey(t *testing.T) {
 	} {
 		dev := ledgertest.New("wrong-" + name)
 		h := newLedgerHome(t, dev)
-		if r := runIn(h.store, nil, "identity", "new", "--key", h.keyF, "--json"); r.code != ExitOK {
+		if r := runIn(h.store, nil, "identity", "new", "--profile", "fixed-root-v1", "--key", h.keyF, "--json"); r.code != ExitOK {
 			t.Fatal(r.stdout)
 		}
 		set(dev)
@@ -173,7 +173,7 @@ func TestKeyEventLedgerWrongKey(t *testing.T) {
 	// --expect-signer naming the root refuses before any sign request
 	dev := ledgertest.New("passphrase")
 	h := newLedgerHome(t, dev)
-	if r := runIn(h.store, nil, "identity", "new", "--key", h.keyF, "--json"); r.code != ExitOK {
+	if r := runIn(h.store, nil, "identity", "new", "--profile", "fixed-root-v1", "--key", h.keyF, "--json"); r.code != ExitOK {
 		t.Fatal(r.stdout)
 	}
 	root := h.signer

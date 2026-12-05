@@ -25,13 +25,22 @@ var rootLineGuard = true
 
 // rootInceptions lists the valid identity inceptions signed by signer that the store holds, sorted.
 func rootInceptions(s *store.Store, signer string) ([]string, error) {
+	return rootInceptionsOutside(s, signer, nil)
+}
+
+// rootInceptionsOutside is rootInceptions keeping only the identities whose root vocabulary does not hold st (nil
+// keeps every one). The vocabulary is the identity's own, by its inception's profile
+// (identity.InIdentityRootVocabulary): a recoverable-root identity's root may sign its handover, a fixed-root one's
+// may not.
+func rootInceptionsOutside(s *store.Store, signer string, st *wire.Statement) ([]string, error) {
 	sts, err := s.SignerStatements(signer)
 	if err != nil {
 		return nil, err
 	}
 	var out []string
-	for id, st := range sts {
-		if st.Kind == "identity_inception" && st.Seq == 0 && st.Verified && st.Status == wire.Valid {
+	for id, inc := range sts {
+		if inc.Kind == "identity_inception" && inc.Seq == 0 && inc.Verified && inc.Status == wire.Valid &&
+			(st == nil || !identity.InIdentityRootVocabulary(inc, st)) {
 			out = append(out, id)
 		}
 	}
@@ -49,7 +58,7 @@ func rootLineRefused(s *store.Store, sts []*wire.Statement, none string) *Proble
 		if st.Kind == "identity_inception" || identity.InRootVocabulary(st) {
 			continue // an inception is identity new's, which refuses a key that already has a log
 		}
-		ids, err := rootInceptions(s, st.Signer)
+		ids, err := rootInceptionsOutside(s, st.Signer, st) // a recoverable root's handover is in its vocabulary
 		if err != nil {
 			return failed(err, "store", false, "run status, then fsck")
 		}
@@ -81,11 +90,18 @@ func signedStatements(sts []signed) []*wire.Statement {
 // rootLinesObj is the reader's pointer (issue #271): the held lines signed by the root of the identity whose
 // inception is ident, outside the closed root vocabulary. Every one of them reads unsupported_root_event, which
 // leaves the identity's acts unknown; nil when there is none, so a sound identity's output is unchanged.
+// The vocabulary is the identity's own (identity.InIdentityRootVocabulary): a recoverable-root identity's handover is
+// in it, so a complete recovery lists nothing here; a fixed-root identity's handover is not.
 func (v *view) rootLinesObj(root, ident string) *Obj {
+	var inc *wire.Statement
+	if pl, ok := v.r.Statement(ident); ok {
+		inc = pl.St
+	}
 	l := listV{}
 	for _, ln := range v.logs.Log(root).View().Lines {
 		st := ln.St
-		if st.ID == ident || st.Kind == "identity_inception" && st.Seq == 0 || identity.InRootVocabulary(st) {
+		if st.ID == ident || st.Kind == "identity_inception" && st.Seq == 0 || identity.InRootVocabulary(st) ||
+			identity.InIdentityRootVocabulary(inc, st) {
 			continue
 		}
 		l = append(l, newObj().set("statement", refV(st.ID)).set("kind", peerV(st.Kind)).set("seq", intV(st.Seq)))

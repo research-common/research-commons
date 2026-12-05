@@ -22,7 +22,7 @@ func TestExternalSigningObserved(t *testing.T) {
 		t.Run(alg, func(t *testing.T) {
 			ts := []string{"--ts", "2026-11-14T00:00:00Z"}
 			root := newIDHome(t, alg)
-			ident := string(root.ok(append([]string{"identity", "new"}, ts...)...).Members["identity"].(canon.String))
+			ident := string(root.ok(append([]string{"identity", "new", "--profile", "fixed-root-v1"}, ts...)...).Members["identity"].(canon.String))
 			worker := newIDHome(t, alg)
 			d := firstID(t, worker.ok("publish", "--kind", "authored", "--content", worker.file("c0", "w"), "--licence", "CC0-1.0"))
 			root.pullFrom(worker)

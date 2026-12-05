@@ -20,7 +20,7 @@ type mixedCollection struct {
 func newMixedCollection(t *testing.T, alg, rule string) *mixedCollection {
 	t.Helper()
 	m := &mixedCollection{root: newIDHome(t, alg), worker: newIDHome(t, alg), backup: newIDHome(t, alg)}
-	m.ident = string(m.root.ok("identity", "new").Members["identity"].(canon.String))
+	m.ident = string(m.root.ok("identity", "new", "--profile", "fixed-root-v1").Members["identity"].(canon.String))
 	m.worker.pullFrom(m.root)
 	m.gid = firstID(t, m.worker.ok("publish", "--draft", m.worker.file("g.json",
 		`{"kind":"genesis","body":{"type":"collection","name":"mixed","controllers":[{"identity":"`+m.ident+`"},{"key":"`+m.backup.signer+`"}],"rule":`+rule+`}}`)))

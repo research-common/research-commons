@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"os"
 	"runtime"
 	"time"
 
@@ -392,7 +393,14 @@ func writeSignature(c *Ctx, res *Obj, st *wire.Statement, out, signature string)
 		}
 		return nil, ExitOK, nil
 	}
-	if p := writeNewFile(out, line, "option --out", "signature-file-exists", "a signature file is never overwritten"); p != nil {
+	// A signature over an identity_recovery is, with its package, the signed recovery: until it is published it is as
+	// sensitive as the recovery key (recoverable-root note §7.3), so only its owner may read the file. Every other
+	// signature file keeps the mode it always had.
+	mode := os.FileMode(0o644)
+	if st.Kind == kindRecovery && recoveryPackageKind(st) {
+		mode = 0o600
+	}
+	if p := writeNewFileMode(out, line, mode, "option --out", "signature-file-exists", "a signature file is never overwritten"); p != nil {
 		return nil, 0, p
 	}
 	return res.set("written", peerV(out)).

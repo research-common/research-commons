@@ -20,7 +20,7 @@ func TestPackageExpectPAESha256(t *testing.T) {
 	for _, alg := range []string{wire.AlgEd25519, wire.AlgEIP191} {
 		t.Run(alg, func(t *testing.T) {
 			root := newExtHome(t, alg)
-			pp, pkg := root.prepare("new.pkg", "identity", "new", "--ts", "2026-11-14T00:00:00Z")
+			pp, pkg := root.prepare("new.pkg", "identity", "new", "--profile", "fixed-root-v1", "--ts", "2026-11-14T00:00:00Z")
 			dev := newSigningMachine(t)
 			sum := sha256.Sum256(paeOf(t, pkg))
 			good := hex.EncodeToString(sum[:])

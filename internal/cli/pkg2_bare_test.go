@@ -261,7 +261,7 @@ func TestPackage2BareRebuild(t *testing.T) {
 		sig := b.sign("e.sig", pkg)
 		// the key's inception, signed elsewhere (its log forks there), reaches this store
 		other := drillStore(t)
-		if r := runIn(other, nil, "identity", "new", "--key", b.keyF, "--json"); r.code != ExitOK {
+		if r := runIn(other, nil, "identity", "new", "--profile", "fixed-root-v1", "--key", b.keyF, "--json"); r.code != ExitOK {
 			t.Fatal(r.stdout)
 		}
 		if r := runIn(b.store, nil, "pull", other, "--json"); r.code != ExitOK {
