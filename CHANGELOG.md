@@ -142,6 +142,7 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
   and still are. One case is left, described in `docs/DESIGN-notes-signing-package-v2.md` §4.2: a branch that
   arrives below an unchanged head, with `log_tips` edited to include it, still completes and lists the branch among
   the lines that stop counting, because the signed statement is the same as an honest package's on that forked log.
+  KNOWN-LIMITS L-26 records that case and what would close it.
   New conformance cases C-core-210 and C-core-211.
 - `revoke --complete --escrowed` now accepts `--dry-run`: it lists the lines that would stop counting and writes
   nothing, so they can be read before the one write (#305).
