@@ -28,8 +28,8 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
   kept prefix of the replaced root and the next generation. A delegate's act under a grant outside a replaced root's
   kept prefix is denied `recovery_voided`; the identity's acts after rival recoveries are denied `retired_for_good`; a
   recovery naming a line the reader does not hold reads unknown (`recovery_unresolved`); a void handover is a
-  warning (`void_handover`). Readers follow at least 64 recoveries of one identity. The 31 scenarios of the note's §6
-  are registered as conformance cases C-id-46 to C-id-76 and built from signed lines. The evaluator version is
+  warning (`void_handover`). Readers follow at least 64 recoveries of one identity. The 32 scenarios of the note's §6
+  are registered as conformance cases C-id-46 to C-id-77 and built from signed lines. The evaluator version is
   `identity-model-4`. **No command writes this profile yet** (KNOWN-LIMITS L-24); `fixed-root-v1` is unchanged.
   A delegate's act is the identity's to answer for only under a grant by a root the identity's own keys name: the
   inception's signer, or a successor that a root's handover and the committed recovery key's statement both name.
@@ -115,6 +115,18 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
   wire format or its documents, or the `rc/1` schema.
 
 ### Fixed
+
+- **The recovery commitment of the recoverable-root profile covers the recovery key's algorithm as well as its signer
+  string** (#309; note §4, new scenario RR-32, case C-id-77). It was a digest of the signer string alone, and the
+  reader accepts a known key form under an algorithm it does not know. So a handover carrying the committed key's
+  address under an algorithm no reader has passed the commitment check and left the identity `unknown`
+  (`recovery_unresolved`), for good, on the root's signature alone. The address is published by the first recovery,
+  so after any recovery a holder of the replaced root could do it. The commitment is now SHA-256 of
+  `PAE("application/vnd.research-commons.recovery-commitment.v2", JCS({"alg":…,"signer":…}))`, the reader computes a
+  carried statement's commitment from that statement's own `alg` and `signer`, and such a handover is void. A
+  successor, which a recovery names by key alone, is compared under its key form's algorithm. The `.v1` commitment
+  was merged and never released: no tag reads this profile, and no command writes it. The evaluator version stays
+  `identity-model-4`, which is also unreleased.
 
 - `revoke --complete` of a hard revocation prepared as an `rc-signing-package/2` package could complete over a log
   that had moved, cutting the lines signed since, when the package's `log_tips` had been edited to the store's

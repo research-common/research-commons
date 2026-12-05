@@ -20,19 +20,51 @@ const (
 	// RecoverableRootProfile is the recoverable-root identity profile token.
 	RecoverableRootProfile = "recoverable-root-v1"
 	// RecoveryCommitmentType is the payload type a recovery commitment is computed under (recoverable-root note §4):
-	// the commitment is lowercase hex SHA-256 of PAE(RecoveryCommitmentType, <signer string>).
-	RecoveryCommitmentType = "application/vnd.research-commons.recovery-commitment.v1"
+	// the commitment is lowercase hex SHA-256 of PAE(RecoveryCommitmentType, JCS({"alg":<alg>,"signer":<signer>})).
+	// It is .v2 because .v1, which covered the signer string alone, was merged and never released: a digest made
+	// under one can never be read as the other.
+	RecoveryCommitmentType = "application/vnd.research-commons.recovery-commitment.v2"
 )
 
 // reCommitment is a recovery commitment: 64 lowercase hex digits.
 var reCommitment = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// RecoveryCommitment is the commitment to a recovery key, from its signer string in the wire format's canonical
-// form (`ed25519:` plus 64 lowercase hex, or `0x` plus 40 lowercase hex). The caller lowercases an address read
-// from a device before computing it; a checksummed address is not a signer string.
-func RecoveryCommitment(signer string) string {
-	h := sha256.Sum256(PAE(RecoveryCommitmentType, []byte(signer)))
+// RecoveryCommitment is the commitment to a recovery key: to its algorithm and its signer string together, as a
+// statement by that key writes them in its `alg` and `signer` members. The signer string is in the wire format's
+// canonical form (`ed25519:` plus 64 lowercase hex, or `0x` plus 40 lowercase hex). The caller lowercases an address
+// read from a device before computing it; a checksummed address is not a signer string.
+//
+// The algorithm is inside the commitment because a signer string names a key only under an algorithm. A commitment
+// to the string alone is matched by a statement that carries the same string under any other algorithm, including
+// one no reader has, which a reader cannot refuse by signature (recoverable-root note §4, RR-32).
+func RecoveryCommitment(alg, signer string) string {
+	o := &canon.Object{Keys: []string{"alg", "signer"}, Members: map[string]canon.Value{"alg": canon.String(alg), "signer": canon.String(signer)}}
+	h := sha256.Sum256(PAE(RecoveryCommitmentType, canon.Encode(o)))
 	return hex.EncodeToString(h[:])
+}
+
+// KeyAlg is the algorithm a key in one of this reader's two key forms belongs to, and "" for any other form. A
+// statement this reader can verify always has its signer in its algorithm's own form (checkSigner), so for such a
+// statement KeyAlg(signer) is its alg.
+func KeyAlg(key string) string {
+	switch {
+	case reAddr.MatchString(key):
+		return AlgEIP191
+	case reEdKey.MatchString(key):
+		return AlgEd25519
+	}
+	return ""
+}
+
+// KeyCommitment is the recovery commitment of a key that is named without an algorithm (a recovery's successor),
+// for comparing it with commitments an identity has made: the commitment under the key form's algorithm. A key in
+// a form this reader does not know has no algorithm it can name, so the result is a string that is no commitment
+// and equals none; this reader cannot verify that key's first line either, so it never accepts it as a root.
+func KeyCommitment(key string) string {
+	if alg := KeyAlg(key); alg != "" {
+		return RecoveryCommitment(alg, key)
+	}
+	return "unknown-key-form:" + key
 }
 
 // commitments reads {commitments:[c], rule:{any_one:true}} at p. This version reads exactly one commitment under

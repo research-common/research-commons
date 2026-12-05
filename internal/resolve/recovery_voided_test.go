@@ -22,7 +22,7 @@ func recoverableCtrlWorld(t *testing.T, workers ...string) *ctrlWorld {
 	for _, k := range workers {
 		w.authored(k+"-0", k, k+"-zero")
 	}
-	commitment := obj("commitments", []string{wire.RecoveryCommitment(w.signer("C0"))}, "rule", obj("any_one", true))
+	commitment := obj("commitments", []string{wire.RecoveryCommitment(w.key("C0").Alg(), w.signer("C0"))}, "rule", obj("any_one", true))
 	i := w.signRC2("I", "IR", "identity_inception", obj("profile", wire.RecoverableRootProfile, "recovery", commitment), rc2MarkerOnly, [2]string{})
 	return &ctrlWorld{world: w, I: i}
 }
@@ -48,7 +48,7 @@ func (w *world) lineObject(id string) *canon.Object {
 func (w *ctrlWorld) recover(lastGood string) string {
 	w.t.Helper()
 	succ := w.signRC2("S1", "R1", "identity_succession", obj("identity", w.I), rc2MarkerOnly, [2]string{})
-	next := obj("commitments", []string{wire.RecoveryCommitment(w.signer("C1"))}, "rule", obj("any_one", true))
+	next := obj("commitments", []string{wire.RecoveryCommitment(w.key("C1").Alg(), w.signer("C1"))}, "rule", obj("any_one", true))
 	rec := w.signRC2("REC", "C0", "identity_recovery", obj("identity", w.I, "last_good", lastGood,
 		"successor", obj("key", w.signer("R1"), "inception", succ), "next", next), rc2MarkerOnly, [2]string{})
 	return w.signRC2("H", "IR", "identity_handover", obj("identity", w.I, "recovery", w.lineObject(rec)), rc2MarkerOnly, [2]string{})

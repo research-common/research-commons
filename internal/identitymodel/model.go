@@ -95,7 +95,8 @@ type Actor struct {
 type Inception struct {
 	Profile Profile
 	// Commitment is the recovery commitment a recoverable-root inception makes (recoverable-root note §4): the
-	// adapter's digest of the recovery key's signer string. The model compares commitments for equality only.
+	// adapter's digest of the recovery key's algorithm and signer string. The model compares commitments for
+	// equality only.
 	Commitment string
 }
 
@@ -103,7 +104,8 @@ type Inception struct {
 type Succession struct{ Identity ID }
 
 // Successor names the next root: its key, its seq-0 succession on the identity, and the adapter's commitment of
-// its signer string, so the reader can refuse a root the identity has committed to as a recovery key (RR-31).
+// that key under its key form's algorithm, so the reader can refuse a root the identity has committed to as a
+// recovery key (RR-31).
 type Successor struct {
 	Key        Key
 	Inception  ID

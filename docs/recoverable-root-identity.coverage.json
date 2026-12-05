@@ -257,7 +257,7 @@
     {
       "handle": "RR-24",
       "case": "C-id-69",
-      "scenario": "A handover whose carried recovery statement (a) is by the committed key and does not verify; (b) is by another key, under an algorithm the reader does not support; (c) is by the committed key, under such an algorithm",
+      "scenario": "A handover whose carried recovery statement (a) is by the committed key and does not verify; (b) is by another key, under an algorithm the reader does not support; (c) is by the committed key under the committed algorithm, which the reader does not support",
       "schema_vectors": [],
       "isolated_tests": [
         "internal/identity:TestRR24CarriedStatementChecksInOrder"
@@ -339,6 +339,17 @@
       "schema_vectors": [],
       "isolated_tests": [
         "internal/identity:TestRR30And31TheRecoveryKeyIsNoRoot"
+      ],
+      "conformance": "covers",
+      "remaining": "Covered: the scenario's statements are signed with throwaway keys, read from received bytes by the production reader and admitted by the adapter; the required outcome is checked on the identity evaluation (status, reason, generation)."
+    },
+    {
+      "handle": "RR-32",
+      "case": "C-id-77",
+      "scenario": "A holder of R who knows the recovery key's signer string, and does not hold the key, hands over a statement that carries that string under an algorithm no reader supports: (a) before any recovery, after which the owner's recovery is handed over; (b) by the replaced root, after a complete recovery has published the string",
+      "schema_vectors": [],
+      "isolated_tests": [
+        "internal/identity:TestRR32KnownAddressUnderAnotherAlgorithm"
       ],
       "conformance": "covers",
       "remaining": "Covered: the scenario's statements are signed with throwaway keys, read from received bytes by the production reader and admitted by the adapter; the required outcome is checked on the identity evaluation (status, reason, generation)."

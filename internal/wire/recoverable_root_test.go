@@ -18,7 +18,7 @@ func rrKeys() (root, recovery, successor Key) {
 func commitmentsOf(keys ...Key) *canon.Object {
 	var cs canon.Array
 	for _, k := range keys {
-		cs = append(cs, canon.String(RecoveryCommitment(k.Signer())))
+		cs = append(cs, canon.String(RecoveryCommitment(k.Alg(), k.Signer())))
 	}
 	return body("commitments", cs, "rule", body("any_one", canon.Bool(true)))
 }
@@ -34,13 +34,29 @@ func rrRead(t *testing.T, line []byte) *Statement {
 
 func TestRecoveryCommitment(t *testing.T) {
 	_, c, _ := rrKeys()
-	got := RecoveryCommitment(c.Signer())
-	if !reCommitment.MatchString(got) || got != RecoveryCommitment(c.Signer()) || got == RecoveryCommitment("0x"+strings.Repeat("0", 40)) {
+	got := RecoveryCommitment(c.Alg(), c.Signer())
+	if !reCommitment.MatchString(got) || got != RecoveryCommitment(c.Alg(), c.Signer()) || got == RecoveryCommitment(AlgEIP191, "0x"+strings.Repeat("0", 40)) {
 		t.Fatal(got)
 	}
 	// The commitment is over the canonical signer string: letter case changes it, so a tool lowercases first.
-	if RecoveryCommitment("0xABCDEF") == RecoveryCommitment("0xabcdef") {
+	if RecoveryCommitment(AlgEIP191, "0xABCDEF") == RecoveryCommitment(AlgEIP191, "0xabcdef") {
 		t.Fatal("case-insensitive")
+	}
+	// It covers the algorithm: one signer string under two algorithms is two commitments (RR-32).
+	addr := "0x" + strings.Repeat("ab", 20)
+	if RecoveryCommitment(AlgEIP191, addr) == RecoveryCommitment("mldsa-65", addr) {
+		t.Fatal("the algorithm is not committed to")
+	}
+	// A fixed value, so that a second implementation can check its own: SHA-256 of
+	// PAE("application/vnd.research-commons.recovery-commitment.v2", {"alg":"eip191-secp256k1","signer":"0xabab…ab"}).
+	if want := "7550ce242ada0ca6bc46754cfc517c7b939c9112cb32b86d97d2ae27524f2735"; RecoveryCommitment(AlgEIP191, addr) != want {
+		t.Fatalf("vector: %s", RecoveryCommitment(AlgEIP191, addr))
+	}
+	// A successor is named by key alone: its commitment is the one under its key form's algorithm, and a key in a
+	// form this reader does not know gets a string that is no commitment.
+	if KeyCommitment(addr) != RecoveryCommitment(AlgEIP191, addr) || KeyCommitment(c.Signer()) != RecoveryCommitment(AlgEd25519, c.Signer()) ||
+		reCommitment.MatchString(KeyCommitment("mldsa65:"+strings.Repeat("ab", 32))) {
+		t.Fatal("KeyCommitment")
 	}
 }
 
@@ -55,8 +71,8 @@ func TestRecoverableInceptionStatuses(t *testing.T) {
 		{"one commitment under any_one", body("profile", RecoverableRootProfile, "recovery", commitmentsOf(c)), Valid, ""},
 		{"no recovery member", body("profile", RecoverableRootProfile), Invalid, "body.recovery is required"},
 		{"two commitments", body("profile", RecoverableRootProfile, "recovery", commitmentsOf(c, s)), Unsupported, "recovery rule any_one over 2"},
-		{"another rule", body("profile", RecoverableRootProfile, "recovery", body("commitments", canon.Array{canon.String(RecoveryCommitment(c.Signer()))}, "rule", body("k_of_n", 1))), Unsupported, "recovery rule k_of_n"},
-		{"any_one false", body("profile", RecoverableRootProfile, "recovery", body("commitments", canon.Array{canon.String(RecoveryCommitment(c.Signer()))}, "rule", body("any_one", canon.Bool(false)))), Invalid, "any_one is not true"},
+		{"another rule", body("profile", RecoverableRootProfile, "recovery", body("commitments", canon.Array{canon.String(RecoveryCommitment(c.Alg(), c.Signer()))}, "rule", body("k_of_n", 1))), Unsupported, "recovery rule k_of_n"},
+		{"any_one false", body("profile", RecoverableRootProfile, "recovery", body("commitments", canon.Array{canon.String(RecoveryCommitment(c.Alg(), c.Signer()))}, "rule", body("any_one", canon.Bool(false)))), Invalid, "any_one is not true"},
 		{"not a commitment", body("profile", RecoverableRootProfile, "recovery", body("commitments", canon.Array{canon.String("sha256:00")}, "rule", body("any_one", canon.Bool(true)))), Invalid, "commitments[0] is not a commitment"},
 		{"extra member in recovery", body("profile", RecoverableRootProfile, "recovery", setField(commitmentsOf(c), "note", canon.String("x"))), Invalid, "closed object"},
 		{"fixed-root still valid", body("profile", FixedRootProfile), Valid, ""},
@@ -68,7 +84,7 @@ func TestRecoverableInceptionStatuses(t *testing.T) {
 			if st.Status != tc.status || !strings.Contains(st.Why, tc.why) {
 				t.Fatalf("status %q why %q; want %q containing %q", st.Status, st.Why, tc.status, tc.why)
 			}
-			if tc.status == Valid && tc.b.Members["profile"] == canon.String(RecoverableRootProfile) && InceptionCommitment(st) != RecoveryCommitment(c.Signer()) {
+			if tc.status == Valid && tc.b.Members["profile"] == canon.String(RecoverableRootProfile) && InceptionCommitment(st) != RecoveryCommitment(c.Alg(), c.Signer()) {
 				t.Fatalf("commitment %q", InceptionCommitment(st))
 			}
 		})

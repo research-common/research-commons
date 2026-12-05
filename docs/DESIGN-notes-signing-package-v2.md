@@ -385,7 +385,7 @@ would spend the recovery key's one signature on nothing.
 For the handover, more: the carried recovery is a complete signed statement inside the envelope, so `package show`
 and `key sign` check it in the profile's own order (its §5 step 1):
 
-1. Compute **the recovery key's commitment** (the profile's commitment digest of the carried statement's signer).
+1. Compute **the recovery key's commitment** (the profile's commitment digest of the carried statement's algorithm and signer).
    The summary carries it, and the review asks the holder to compare it with the commitment they recorded at setup
    (the inception holds it; the signing side cannot read the inception). This comes first because a reader
    compares the commitment before anything else: a carried statement by any other key is void whatever else is
