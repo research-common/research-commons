@@ -627,3 +627,18 @@ func TestStrayReviewAnswer(t *testing.T) {
 		}
 	}
 }
+
+// TestFakeChecksummed: the double's EIP-55 answer is the standard mixed case (the EIP's own vector), and the
+// connector reads it as the same lowercase address.
+func TestFakeChecksummed(t *testing.T) {
+	if got := ledgertest.EIP55("5aaeb6053f3e94c9b9a09f33669435e7ef1beaed"); got != "5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed" {
+		t.Fatalf("eip55: %s", got)
+	}
+	p := mustPath(t, "m/44'/60'/7'/0/0")
+	d := ledgertest.New("m")
+	d.Checksummed = true
+	got, err := ledger.Address(d, p, false)
+	if err != nil || got != d.AddressAt(p) {
+		t.Fatalf("a checksummed answer: %q %v, want %s", got, err, d.AddressAt(p))
+	}
+}

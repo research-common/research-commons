@@ -4,7 +4,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/research-common/research-commons/internal/canon"
+	"github.com/research-common/research-commons/internal/conformance"
 	"github.com/research-common/research-commons/internal/gate"
+	"github.com/research-common/research-commons/internal/wire"
 )
 
 // TestRootOrdinaryLineLabel: issue #271. `hub check` labels an added statement signed by the root of an identity
@@ -95,4 +98,57 @@ func TestRootOrdinaryLineLabel(t *testing.T) {
 		h2.commit("the root's line without its inception")
 		noLabel(t, h2.check("main"))
 	})
+
+	// A recovery's handover is in a recoverable-root identity's root vocabulary: no label. The same handover by a
+	// fixed-root identity's root is outside its vocabulary: labelled (C-core-215).
+	for _, profile := range []string{"recoverable-root-v1", "fixed-root-v1"} {
+		t.Run("a handover by the root of a "+profile+" identity", func(t *testing.T) {
+			conformance.Covers(t, "C-core-215")
+			w, h := newIDWorld(), newHub(t, "")
+			body := obj("profile", profile)
+			if profile == "recoverable-root-v1" {
+				body = obj("profile", profile, "recovery", obj("commitments", canon.Array{canon.String(wire.KeyCommitment(w.s.key("C").Signer()))},
+					"rule", obj("any_one", true)))
+			}
+			p, l := w.put("I", "R", "rc/2", "identity_inception", body)
+			h.write(p, l)
+			h.commit("base: the identity")
+			h.branch("recovery")
+			p, l = w.put("rec", "C", "rc/2", "identity_recovery", obj("identity", w.ids["I"], "last_good", canon.Null{}, "successor", canon.Null{}))
+			h.write(p, l)
+			carried, err := canon.Parse(l)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, l = w.put("hand", "R", "rc/2", "identity_handover", obj("identity", w.ids["I"], "recovery", carried))
+			h.write(p, l)
+			h.commit("the recovery and its handover")
+			res := h.check("main")
+			if profile == "fixed-root-v1" {
+				wantLabel(t, res, p, w.ids["I"], w.ids["hand"])
+				return
+			}
+			if r := verdict(t, res, p); r.Verdict != gate.Admitted {
+				t.Fatalf("the handover is %s\n%s", r.Verdict, res.Render())
+			}
+			noLabel(t, res)
+		})
+	}
+}
+
+// TestLocalRecordCommitted: C-core-218. A store's local record (local/, never transported) committed to a hub change
+// is refused by hub check as outside the data surface: pull skips it, the hub never admits it.
+func TestLocalRecordCommitted(t *testing.T) {
+	conformance.Covers(t, "C-core-218")
+	h := newHub(t, "")
+	h.branch("local")
+	h.write("local/recovery-prepared/x.0.json", []byte("{}\n"))
+	h.commit("a prepared recovery committed by mistake")
+	res := h.check("main")
+	if r := verdict(t, res, "local/recovery-prepared/x.0.json"); r.Verdict != gate.Refused || r.Refusal.Reason != gate.OutsideSurface {
+		t.Fatalf("local/ in a hub change: %s\n%s", r.Verdict, res.Render())
+	}
+	if res.Exit() == 0 {
+		t.Fatal("hub check exits 0 on a committed local record")
+	}
 }

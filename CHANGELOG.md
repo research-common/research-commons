@@ -11,6 +11,160 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
 
 ### Added
 
+- `key sign --package <recovery package> --phrase` signs an `identity_recovery` with the recovery key typed as its
+  24-word phrase (`docs/DESIGN-notes-recoverable-root-identity.md` §7.3, the fallback when no hardware wallet is to
+  hand). It reads the phrase at the terminal with echo off, using the same reader as `recovery check`. It derives the
+  key at `m/44'/60'/1581'/0/0`, keeps it in memory for the one signature, then zeroes it. Like every `key sign`, it
+  reads no store, so it runs on an offline machine with only the package carried in and the signature carried out.
+  A live network interface is a warning, never a refusal. It is read from the kernel's interface list on Linux; on
+  other systems the check cannot run, because the CLI links no network code, and a warning says it did not run
+  (C-core-220). Refused (exit 2, nothing signed): no interactive terminal or
+  `--json`, a phrase whose key is not the package's signer, a package that is not an `identity_recovery`, and `--key`
+  or `--ledger` given with it. The phrase is never an argument, an environment variable or a file. The signature
+  file `key sign --out` writes for an `identity_recovery` package (with `--phrase`, a key file or `--ledger`) is
+  created `0600`; other signature files keep their mode (C-core-219). The package files `--prepare` writes for an
+  `identity_recovery` and an `identity_handover` are created `0600` as well (the handover's carries the signed
+  recovery); other packages keep `0644` less the umask. New conformance cases C-core-208 and C-core-209.
+
+- `identity new --recovery <commitment>` creates a recoverable-root identity: it signs an `identity_inception` of
+  profile `recoverable-root-v1` whose body commits to one recovery key, `recovery:{commitments:[c],
+  rule:{any_one:true}}` (`docs/DESIGN-notes-recoverable-root-identity.md` §4, §7.2 step 2). The commitment is 64
+  lowercase hex; anything else exits 2 and writes nothing. A test writes the inception, a grant and a delegate's act
+  through the commands, with an Ed25519 root and with an EIP-191 root, and the reader reads the act eligible at
+  generation 0 (C-core-180).
+  It refuses (exit 1, nothing signed) a commitment to the root's own key
+  (`recovery-key-is-root`) and a commitment to any key this store holds a line of (`recovery-key-has-log`): a
+  recovery key signs its one statement at `seq` 0, so a key with a log can never recover (§7.2). The check sees this
+  store only (C-core-182).
+  A `--recovery` commitment that an identity this store holds already commits to (in force or used by a recovery),
+  and a root key that a held identity commits to as its recovery key, are each signed with a warning naming that
+  identity, not refused: a commitment needs only a key's address and is itself public, so a refusal would let a
+  stranger block the key's holder (C-core-217, C-core-226). One recovery key can recover at most one identity
+  through one store's writers, and a recovery key used as a root can never sign its recovery there (C-core-227,
+  C-core-228). Both checks see this store only.
+  `identity new` of a recoverable identity prints `check_recovery`, naming `recovery check --identity <the new id>`:
+  nothing at creation shows that the key behind the commitment is held. `identity succession` with a key that
+  another held identity commits to as its recovery key is signed with the same kind of warning (C-core-230); a key
+  the identity itself committed to is still refused. `warnings` and `notes` are separate output members, described
+  in `docs/CLI-OUTPUTS.md`: a warning wants action, a note is state to know.
+  `identity grant` for a recoverable identity signs for the identity's current root: the inception's key until a
+  handover is held, then each recovery's successor. A replaced root's grant is refused (`not-identity-root`), a
+  closed identity's too, and a grant signed while a recovery is held and not handed over carries a warning that
+  the handover voids it (C-core-229).
+  A `recoverable-root-v1` inception has no external-signing package yet: `identity new --recovery --prepare` refuses
+  (exit 2, `inception-package-unsupported`), and a `rc-signing-package/1` package whose envelope is such an inception
+  is refused as malformed by `package show`, `key sign` (with or without `--ledger`) and `--complete`. The `/1`
+  inception summary names the root and the profile but not the commitment, so a reviewer at the signing machine
+  would sign a commitment they were not shown. Signing it with the root's key file works; `fixed-root-v1` inception
+  packages are unchanged byte for byte (C-core-183).
+  `identity new` prints the profile, the commitment and the custody text for a `recoverable-root-v1` identity (two
+  backups kept apart; the recovery key's seed is not the root's; recovery is not prevention), never the fixed-root
+  sentence that the identity has no recovery. `show <identity>` gains an `identity` member with the profile, the custody
+  text and the commitment, and warns when the key behind the commitment has a line in the store (C-core-184). When that
+  line is the key's recovery of this identity, it gives a note instead: before the handover, that the current root's
+  handover completes the recovery; after it, that the key is spent (C-core-216).
+  KNOWN-LIMITS L-24 names what is still not written: a package format for a `recoverable-root-v1` inception.
+
+- `recovery check --identity <I>` is the possession check of a recovery key
+  (`docs/DESIGN-notes-recoverable-root-identity.md` §7.3). It reads the phrase at the terminal with echo off, or the
+  key on a Ledger device with `--ledger`, and compares its commitment with the one in force: the inception's, or the
+  next commitment of the last complete recovery this store's statements show. Exit 0 on a match; exit 1 otherwise,
+  naming the generation compared and, when the key is an earlier generation's, saying it is spent. A fixed-root
+  identity (`identity-not-recoverable`), a closed one (`identity-closed`) and one retired for good
+  (`identity-retired`) are refused with exit 1; an identity not held is exit 3, as are recoveries that cannot be read
+  to the end (`recovery-unresolved`). It warns when the key behind the commitment in force has signed a line the
+  store holds, since such a key can never recover, except when that line is the key's own recovery of this identity:
+  between `identity recover` and `identity handover` it says, under `notes`, that a recovery by this key is held and
+  that the current root's handover completes it (C-core-216). An inception held but not verified here (an algorithm
+  or format this build does not read) is `recovery-unresolved`, exit 3, rather than an internal error (C-core-222).
+  It signs and writes nothing.
+- `recovery new` makes a recovery key as a printed phrase (`docs/DESIGN-notes-recoverable-root-identity.md` §7.2 step
+  1): 256 bits from the system's random source, shown once as 24 words with the path, on the terminal only. After the
+  holder presses Enter the screen is cleared and three words, chosen at random, are asked back with echo off; then
+  the commitment is printed. A wrong word is exit 1 with no commitment. Nothing is written or kept, and the command
+  has no option that could write the phrase. The screen that shows the words also shows the key's address, to be
+  written on the same paper: `identity recover --prepare --signer <address>` runs on the machine that holds the
+  store, where the phrase must never be typed. The address goes to the terminal only. `recovery commitment
+  --show-signer` shows it again from a typed phrase, on the terminal only, for a holder who lost it (exit 2 when
+  standard output is not a terminal, with `--json`, `--ledger` or `--signer`). It refuses (`terminal-required`, exit 2) when standard input or
+  standard output is not a terminal and with `--json`, before drawing any random bits. The help says where not to run
+  it: a recorded or relayed session, a terminal driven by an AI agent or an automation service.
+- `recovery commitment` prints the commitment of a recovery key (`docs/DESIGN-notes-recoverable-root-identity.md` §4,
+  §7.1, §7.2): lowercase hex SHA-256 of the PAE, under the recovery-commitment type, of the JCS object naming the
+  key's algorithm and signer string. The key
+  is the one at `m/44'/60'/1581'/0/0` under a 24-word phrase typed at the terminal with echo off (never an argument
+  or an environment variable; `--json` and a redirected standard input are refused, exit 2), or on a Ledger device
+  with `--ledger` (the address is confirmed on the device and lowercased), or a key made another way named with
+  `--signer` (a checksummed or upper-case address is refused, exit 2). The key's address is printed only for
+  `--signer` (and shown on the terminal, never printed, with `--show-signer`). It signs, writes and keeps nothing. `golang.org/x/sys` becomes a direct dependency for terminal
+  control (echo off, restored on every path including SIGINT, SIGTERM and SIGHUP); no new module is added.
+- `docs/KEY-FILES.md` states the one exception to "key material is never printed": the recovery phrase, which only
+  `recovery new` prints, once, only to an interactive terminal, and which is read back only when typed at a terminal.
+  The recoverable-root note's §7 now names `recovery new`, `recovery commitment` and `recovery check` as implemented.
+- Keep-and-cut for a recoverable-root identity's recovery (`docs/DESIGN-notes-signing-package-v2.md` §5.1 step 4):
+  `identity cut --prepare --signer <new root> --under <handover package>` prepares a cut by the new root, reading the
+  identity as the handover (signed or not) would make it, without appending it. A grant the recovery voids is
+  refused (exit 1: there is nothing to cut), and `--after <cut package>` chains each further cut after the one before.
+  `identity handover` (direct or `--complete`) takes `--cut <package> --cut-signature <file>` pairs, checks each cut
+  again against the identity as the handover makes it, and appends the handover and the cuts in one write. A
+  failure of any part (a signature that does not verify, cuts that do not chain, a grant the recovery voids) appends
+  nothing, the handover included. `identity cut` also reads a recoverable-root identity once a handover is held: it
+  is signed by the current root and may cut a grant an earlier root signed, if that root's recovery kept it; the old
+  root's cut is refused (`not-identity-root`, C-core-224). A cut given to the handover that another key signed is
+  refused (`cut-not-by-successor`, C-core-223). New conformance cases C-core-201, C-core-205, C-core-206 and C-core-207.
+
+- `commons identity handover`: the current root's handover carrying a signed recovery, the last of the three
+  statements of a recoverable-root identity's recovery (`docs/DESIGN-notes-signing-package-v2.md` §5.1 step 3,
+  §5.3). It signs directly or through a package. The carried recovery is checked as every reader checks it before
+  anything is signed (exit 1 when a reader would read it as void, the commitment check first). The handover is
+  prepared at the root's tip, and its `--complete` appends it where it was prepared even when the root's log moved
+  since: the line is then a fork of the root's log and the output says so. When another complete handover of the
+  same root with a different effect is held, it refuses (exit 1, naming it) unless `--retire-on-rival`; a held
+  handover that a reader reads as void is listed and is no rival. The writers' guard against ordinary statements by
+  an identity's root now lets a recoverable-root identity's root sign its handover, and only such a root: a
+  fixed-root identity's root is still refused. `show <identity>`, `show <root key>` and the `hub check` label
+  `identity root: ordinary line` follow the same rule, the identity's own vocabulary by its inception's profile, so a
+  complete recovery's handover is not listed under `ordinary_root_lines` nor labelled, and a fixed-root root's
+  handover still is (C-core-215). New conformance cases C-core-190, C-core-192, C-core-193 and C-core-202;
+  C-core-203 also covers the handover.
+
+- `commons identity succession` and `commons identity recover`: the first two of the three statements of a
+  recoverable-root identity's recovery (`docs/DESIGN-notes-signing-package-v2.md` §5.1, §5.3, §5.4). `identity
+  succession` signs the new root's first line. `identity recover` signs the recovery key's one statement, naming the
+  successor, the current root's last good line and the next recovery key, or, with `--close`, closing the identity.
+  Both sign with a key file or through a package (`--prepare` / `--complete`). Before the recovery key signs,
+  `identity recover` refuses with exit 1, writing nothing, every recovery a reader would read as void: a key whose
+  commitment is not the one in force, a kept prefix holding a raw key event or a line outside the root's vocabulary,
+  a successor that is or was a root, is a committed recovery key or is the recovery key itself, a next commitment
+  the identity has used. A successor void on its face is refused before its first line is looked for, so it is
+  exit 1, not exit 3 "not held" (C-core-221). These
+  refusals, and `identity succession`'s refusal of a committed recovery key, call the key "the key given" and print
+  neither its address nor its commitment: it may be an unused recovery key (of this identity or another one held
+  here), and its address beside an identity is the link the commitment exists to hide. It lists
+  the current root's lines that would stop counting, with the number of held acts under each grant, and warns (and
+  asks at a terminal) when the last good line is not a tip. It asks for confirmation that the new root and the next
+  recovery key are backed up (`--backed-up`, or exit 2 when it cannot ask). The package it prepares is recorded in
+  the store's local directory (`local/recovery-prepared/`, never transported: `pull` of a store directory or archive
+  skips every regular file under `local/` and lists it under `skipped`, exit 0, and `hub check` refuses one committed
+  to a hub, C-core-218; the record is created `0600` in a `0700` directory, C-core-219): preparing again for the same identity and
+  generation gives back the same package for the same inputs and refuses other inputs until `--discard-prepared` (signing directly with `--key`, `--ledger` or a typed phrase
+  while a package is recorded is held to the same rule);
+  once the recovery key's statement is held, no other recovery is prepared. Completing a held recovery again changes
+  nothing. New conformance cases C-core-194, C-core-196, C-core-197, C-core-198, C-core-203 and C-core-204.
+
+- `rc-signing-package/2` reads the three recovery statements of the recoverable-root profile
+  (`docs/DESIGN-notes-signing-package-v2.md` §5.2, §6): `package show`, `key sign` (with a key file or `--ledger`) and
+  `--complete` recognise a package of an `identity_succession`, an `identity_recovery` or an `identity_handover`, and
+  print the summary §6 defines (`succession`, `recovery`, `handover`). A handover's summary carries
+  `recovery_commitment`, computed from the carried recovery's signer, for the holder to compare with the commitment
+  recorded at setup. The store-free checks run in the profile's order: a carried recovery under an algorithm this
+  build cannot verify stops `key sign` and `--complete` with exit 3 (`carried-signature-unchecked`) and `package show`
+  prints the commitment and exits 3; a carried signature that does not verify, a carried statement that is not an
+  `identity_recovery` at `seq` 0 or that names another identity, and a recovery (carried or not) signed by the
+  successor it names or by the handover's signer are `malformed-package`, exit 2. Nothing is signed or appended on
+  any refusal. `identity succession`, `identity recover` and `identity handover` prepare these packages. New conformance cases C-core-191, C-core-195, C-core-199 and
+  C-core-200.
+
 - `docs/HARDWARE-COMPATIBILITY.md`: a page of hardware signing devices people have tested (device, firmware, app, host,
   build, and the result of eight fixed steps), generated from one report file per run in `docs/hardware-reports/`. It
   records observations, not support. A test checks every report's fields and verifies the signed line a report may
@@ -30,7 +184,8 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
   recovery naming a line the reader does not hold reads unknown (`recovery_unresolved`); a void handover is a
   warning (`void_handover`). Readers follow at least 64 recoveries of one identity. The 32 scenarios of the note's §6
   are registered as conformance cases C-id-46 to C-id-77 and built from signed lines. The evaluator version is
-  `identity-model-4`. **No command writes this profile yet** (KNOWN-LIMITS L-24); `fixed-root-v1` is unchanged.
+  `identity-model-4`. `identity succession`, `identity recover` and `identity handover` write the recovery statements
+  (see their entries above); `fixed-root-v1` is unchanged.
   A delegate's act is the identity's to answer for only under a grant by a root the identity's own keys name: the
   inception's signer, or a successor that a root's handover and the committed recovery key's statement both name.
   A key that has only signed an `identity_succession` naming the identity binds nothing, so a party holding no key
@@ -384,6 +539,15 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
   `pull --dry-run` and `publish --intended-for`. Conformance properties 11/12 (P-08's execution-context half remains).
 
 ### Changed
+
+- **`identity new` now creates a `recoverable-root-v1` identity by default and needs `--recovery <commitment>`.**
+  A script that runs `identity new` with neither `--recovery` nor `--profile` now gets a refusal (exit 2,
+  `missing-argument`, nothing written) that names both ways forward: a commitment made with `commons recovery new` or
+  `commons recovery commitment --ledger`, or `--profile fixed-root-v1` for an identity with no recovery key.
+  `--profile fixed-root-v1` signs the same bytes `identity new` signed before (checked against a fixture taken with
+  pinned Ed25519 and EIP-191 keys and a pinned `--ts`) and refuses `--recovery` (exit 2). `--complete` of an inception
+  package reads the profile and the commitment from the package's envelope, so a package prepared by an earlier
+  release still completes with no option given (C-core-181).
 
 - The exact-bytes class now says what it fits. Two exact-bytes observations at one block hash with different bytes
   contradict each other, so a filtered extraction from a block (one contract's logs over a range, a parsed table) is

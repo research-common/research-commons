@@ -18,7 +18,7 @@ func TestRootOrdinaryLineRefused(t *testing.T) {
 	for _, alg := range []string{wire.AlgEd25519, wire.AlgEIP191} {
 		t.Run(alg, func(t *testing.T) {
 			root, worker := newIDHome(t, alg), newIDHome(t, alg)
-			ident := string(root.ok("identity", "new").Members["identity"].(canon.String))
+			ident := string(root.ok("identity", "new", "--profile", "fixed-root-v1").Members["identity"].(canon.String))
 			d := firstID(t, worker.ok("publish", "--kind", "authored", "--content", worker.file("c0", "worker first line"), "--licence", "CC0-1.0"))
 			root.pullFrom(worker)
 			grant := string(root.ok("identity", "grant", "--identity", ident, "--delegate", worker.signer, "--delegate-inception", d,

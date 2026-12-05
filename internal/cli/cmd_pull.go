@@ -64,7 +64,7 @@ func init() {
 			{Name: "dry-run", Help: "judge the package and print the report; install nothing (no registry change; no fetch; no cache)"},
 		},
 		Store: true, ReaderPolicy: true, Before: pullBefore,
-		Help: "<package> is a directory holding a store tree, or a tar archive of one (.tar, or gzip-compressed .tar.gz; the format is read from the file's first bytes, not its name). An archive is never extracted: its members are judged by name and bytes exactly as a directory's files are, under the scan limits of status --limits; a symlink, hard link, device or other non-regular member, and any name that is absolute or carries `..`, is refused like the same entry in a directory. With --from-checkout (a hub checkout), the top-level .git is skipped as transport metadata and reported once; without it .git is refused. Exit 0 every object admitted (possibly labelled; nothing new is not an error), 1 at least one object refused (the admitted rest is still committed, and the output says so), 2 did not start (no such directory or file, a file that is not a tar archive, a malformed option, an unusable policy), 3 nothing refused and something undecided, an archive not read to its end within the scan limits (nothing judged), or the commit failed after work started. An ambiguous archive (one member name twice, bytes after its end) is refused whole: exit 1, nothing committed.",
+		Help: "<package> is a directory holding a store tree, or a tar archive of one (.tar, or gzip-compressed .tar.gz; the format is read from the file's first bytes, not its name). An archive is never extracted: its members are judged by name and bytes exactly as a directory's files are, under the scan limits of status --limits; a symlink, hard link, device or other non-regular member, and any name that is absolute or carries `..`, is refused like the same entry in a directory. With --from-checkout (a hub checkout), the top-level .git is skipped as transport metadata and reported once; without it .git is refused. The source store's operation history and its local records (regular files under local/, such as a prepared recovery) are never transported: they are skipped and listed under skipped. Exit 0 every object admitted (possibly labelled; nothing new is not an error), 1 at least one object refused (the admitted rest is still committed, and the output says so), 2 did not start (no such directory or file, a file that is not a tar archive, a malformed option, an unusable policy), 3 nothing refused and something undecided, an archive not read to its end within the scan limits (nothing judged), or the commit failed after work started. An ambiguous archive (one member name twice, bytes after its end) is refused whole: exit 1, nothing committed.",
 		Run:  pullCmd})
 }
 
@@ -239,13 +239,18 @@ func pullCmd(c *Ctx) (*Obj, int, error) {
 		}
 		pkg.Objects = kept
 	}
-	// a whole store tree (a directory, or an archive of one) may carry the source store's operation history: local,
-	// never transported (storage note §3.6), so it is not listed to the gate and is reported as skipped
+	// a whole store tree (a directory, or an archive of one) may carry the source store's operation history and its
+	// local records (local/): never transported (storage note §3.6), so they are not listed to the gate and are
+	// reported as skipped. Only regular files are skipped; anything else there is listed and refused as before.
 	if pkg.Tree {
 		kept := pkg.Objects[:0:0]
 		for _, ob := range pkg.Objects {
 			if store.IsHistoryPath(ob.Path) && ob.Mode == gate.Regular {
 				skipped = append(skipped, textV(ob.Path+" (the source store's local operation history, never transported)"))
+				continue
+			}
+			if store.IsLocalPath(ob.Path) && ob.Mode == gate.Regular {
+				skipped = append(skipped, textV(ob.Path+" (the source store's local record, never transported)"))
 				continue
 			}
 			kept = append(kept, ob)

@@ -57,6 +57,9 @@ type Env struct {
 	// (idempotent) that restores the default handling. nil: nothing is watched and an interrupt ends the process
 	// as the system does. This package installs no signal handler itself.
 	Interrupt InterruptWatcher
+	// Terminal is the interactive terminal the recovery-key commands show the phrase on and read a typed phrase
+	// from (reckeys_terminal.go); nil: they refuse, as on a redirected stream.
+	Terminal Terminal
 }
 
 // InterruptWatcher starts watching for an interrupt; see Env.Interrupt.
@@ -617,6 +620,7 @@ func outputsMarkdown() string {
 	b.WriteString("Platforms: Linux and macOS. Windows is not supported: the tool does not build for it.\n\n")
 	b.WriteString("Stability: the `--json` output is not part of the format freeze. It carries no `schema` member yet, and may change when one is added.\n\n")
 	b.WriteString("Signed fields beside the disclosures: `show`, `list`, `verify` and `explain` of a blob add a `declared_fields` member (an object, empty when nothing is declared) with the signed `authored` fields that are not disclosures: `type`, `description`, `attribution`, `comparator`, `supersedes` and `extends`. Each present field has a `state` token, the default `value` and its `signers`, and `rivals` (signer, statement and value of a claimant outside the default unit); a field with no default has `values` instead, every signed value with its signer and statement. The text output prints the block and, on the licence's lines, the attribution. `supersedes` and `extends` describe the statement's own blob only; the blob they name is not marked superseded. Members were only added.\n\n")
+	b.WriteString("Identity profile: `identity new` prints `profile` and `custody`, and `recovery_commitment` for a `recoverable-root-v1` identity; `show` of a valid identity inception adds an `identity` member with `profile`, `custody` and, for `recoverable-root-v1`, `recovery_commitment` and `warnings` when the key behind the commitment has a line in the store. `identity new` of a `recoverable-root-v1` identity also prints `check_recovery`, which names the `recovery check` command for the new identity. `warnings` and `notes` are separate members, each a list of texts: a warning says something is wrong or will not do what was asked and wants action (a key that can never recover, a grant a handover will void, a commitment another identity already uses); a note is state to know that asks for nothing (a recovery by the key is held and its handover completes it, the key is spent). A command prints `notes` only where this page or its help says so (`show` of an identity inception, `recovery check`), so a script may treat any `warnings` as a reason to stop and read. The custody text of a `recoverable-root-v1` identity never says the identity has no recovery.\n\n")
 	b.WriteString("## Exit codes\n\n| exit | name | meaning |\n|---|---|---|\n")
 	for _, r := range ExitRows() {
 		b.WriteString("| " + r[0] + " | " + r[1] + " | " + r[2] + " |\n")

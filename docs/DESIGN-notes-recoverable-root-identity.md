@@ -1,12 +1,20 @@
 # Recoverable-root identity profile (`recoverable-root-v1` on `rc/2`): proposal
 
-**Status: the reader is implemented; no writer is.** The reader (`1.0.0-rc.2`, pull request for issue #274)
-evaluates this profile as §5 states it, with the scenarios of §6 as its conformance cases (§10, C-id-46 to
-C-id-77). No command writes a `recoverable-root-v1` inception or any of the three kinds: readers ship one
-release before writers, as they did for the fixed-root profile, so an identity made under this profile today
-would be read everywhere before anything could make one. The names in §4 are the ones the reader uses. The note
-is written compromise matrix first and scenarios second, and only then the vocabulary, so the rules can be
-judged before their encoding. It builds on the fixed-root profile (`DESIGN-notes-fixed-root-identity.md`, "the
+**Status: the reader is implemented, and the writer of every statement of the profile.** The reader (`1.0.0-rc.2`,
+pull request for issue #274) evaluates this profile as §5 states it, with the scenarios of §6 as its conformance cases
+(§10, C-id-46 to C-id-77). `identity new --recovery <commitment>` writes a `recoverable-root-v1` inception (§7.2 step
+2) with a key file; `identity new` with neither option refuses, and `fixed-root-v1` is written only with `--profile
+fixed-root-v1` (§9). `recovery new`, `recovery commitment` and `recovery check` make, commit to and check a recovery key
+(§7.1 to §7.3). `identity succession`, `identity recover` and `identity handover` write the three statements of a
+recovery, with a key file or through `rc-signing-package/2` packages (signing-package note §5), and `identity cut
+--under` writes the new root's cuts with its handover (keep-and-cut, §7.3). A recovery key held as a printed
+phrase with no hardware wallet signs through `key sign --package <recovery package> --phrase` (§7.3, the fallback): the
+phrase typed at the terminal, the key in memory for one signature, a live network interface warned about and not
+refused. Not written yet (KNOWN-LIMITS L-24): The inception has no external-signing package yet (`--prepare` refuses
+it, because the `rc-signing-package/1` summary of an inception does not show the commitment). This note does not decide in which release the writer ships.
+
+The names in §4 are the ones the reader uses. The note is written compromise matrix first and scenarios second,
+and only then the vocabulary, so the rules can be judged before their encoding. It builds on the fixed-root profile (`DESIGN-notes-fixed-root-identity.md`, "the
 fixed-root note") and changes nothing in it.
 
 ## 1. Why
@@ -203,7 +211,7 @@ For identity I at generation g, with root R, lineage start D and commitment K:
      administrative lines inside it count (grants accumulate, cuts apply). Every other line of R is void.
      If there is a successor, continue at generation
      g+1; if not, the identity is **closed**: its kept history counts and nothing new can be administered.
-4. Grants of every generation are grants of I. The current root can cut a grant an earlier root issued. A
+4. Grants of every generation are grants of I. The current root can cut a grant an earlier root issued. Only the current root issues one: `identity grant` signs for the current root and refuses a root a recovery replaced. A
    recovery closes no grant by itself: the new root cuts the ones it no longer wants.
 5. The answer is a function of the set of statements held. Delivery order cannot change it.
 
@@ -277,7 +285,8 @@ with its evaluation.
 
 ## 7. Setting up and holding the recovery key
 
-Command names here are working names. The rules in this section are tool behaviour and guidance, not format:
+Command names here are working names, except `recovery new`, `recovery commitment` and `recovery check`, which
+are implemented under these names. The rules in this section are tool behaviour and guidance, not format:
 the commitment covers a key, and a reader never learns how the key was made or kept.
 
 ### 7.1 One kind of recovery key, two ways to hold it
@@ -320,7 +329,11 @@ sees the secret of the first.
 
 1. **Make the recovery key and get its commitment.**
    - Phrase: `commons recovery new` generates the phrase, shows it once with the path, asks for a few of its
-     words back, and prints the commitment. It writes nothing to disk and keeps nothing.
+     words back, and prints the commitment. It writes nothing to disk and keeps nothing. The same screen
+     shows the key's address, to be written on the same paper: a recovery is prepared on the machine that
+     holds the store by naming that address, and the phrase is never typed there (§7.3). The address signs
+     nothing, but beside the identity it names the key that recovers it, so it is kept with the words. It
+     goes to the terminal only, never to standard output.
    - Device: `commons recovery commitment --ledger` reads the device's address at the path, has the holder
      confirm it on the device, and prints the commitment.
 2. **Create the identity:** `commons identity new --recovery <commitment>`, signed by the root as today (a
@@ -331,9 +344,31 @@ so a key that has signed anything can never recover. The tool refuses what it ca
 a fresh key and never takes an existing one; `identity new --recovery`, and the `next` of a recovery, refuse
 a commitment that matches any key the store holds a line of (the root, an earlier root, the successor, a
 delegate, a key of another identity). `recovery check` and `show <identity>` warn when the key behind the
-commitment in force has a log. One recovery key committed by two identities can recover only the first of
+commitment in force has a log. The one exception is the recovery itself: when the key has signed its
+`identity_recovery` of this identity at `seq` 0 (between `identity recover` and `identity handover`), they say a
+recovery by this key is held and that the current root's handover completes it, and after the handover `show`
+says the key is spent. If the store holds other lines of that key beside the recovery, they say so in the same
+note: readers follow the recovery all the same, so "can never recover" would be false. One recovery key committed by two identities can recover only the first of
 them it is used for; nothing in a reader refuses the second, but the second statement cannot be at `seq` 0
-of a log that already has a line.
+of a log that already has a line. Where the tool can see it, it says so: `identity new` warns, naming the
+identity, when its `--recovery` commitment is one an identity the store holds already commits to (in force or
+used), and `identity recover` signs no recovery by a key the store holds a line of.
+
+**A commitment needs only a key's address, never its holder's consent.** Anyone who knows a key's address can
+create an identity that commits to it, so no rule and no refusal may rest on "an identity commits to this key".
+`identity new` with a root key that a held identity commits to as its recovery key is therefore signed, with a
+warning naming that identity, and not refused: a refusal would let a stranger's inception stop a key's holder
+from creating an identity in every store that holds it. The same holds for the commitment: an inception's
+commitment is public, anyone can copy it into an inception of their own, and `identity new` with a commitment
+a held identity already uses is signed with a warning too, and so is `identity succession` by a key that
+another held identity commits to. What an identity itself committed to is different: `identity succession`
+refuses a key the same identity names as a recovery key (RR-31), because that is the identity's own statement
+and no stranger can make it. And since nothing at creation shows the key behind a commitment is held,
+`identity new` ends by naming `recovery check` for the new identity. The warning is for the holder whose own identity it is:
+that inception is the key's first line, and this store's writers sign no recovery by a key with a line
+(`--dry-run` shows the warning before anything is signed). A reader takes no side: it follows a valid
+`identity_recovery` at `seq` 0 whatever else the key signed elsewhere (a second `seq` 0 line is a fork of the
+recovery key's log, not a rival recovery).
 
 **The phrase is the one secret the tool ever prints.** Every other command keeps the rule "key material is
 never printed" (`KEY-FILES.md`). `recovery new` therefore runs only on an interactive terminal: it refuses
@@ -361,7 +396,12 @@ holder runs step 1 personally, on a machine they trust, and hands only the commi
   - **As a printed phrase, with no hardware wallet (the fallback):** on a machine that is offline for the
     purpose, the phrase is typed at a terminal, the key exists in memory for one signature, and only the
     signed statement leaves. The tool warns when it can see a live network connection. It does not refuse:
-    it cannot tell reliably, and a refusal that may be wrong is worse than a warning at this moment.
+    it cannot tell reliably, and a refusal that may be wrong is worse than a warning at this moment. Where it
+    cannot look at all, it says the check did not run.
+    The machine that holds the store prepares the recovery from the key's address (`identity recover
+    --prepare --signer <address>`), which the holder wrote down with the phrase. If that address is lost,
+    `commons recovery commitment --show-signer` shows it again from the typed phrase, on the terminal
+    only, and belongs on the offline machine at this moment: no other command shows a typed key's address.
 
   No route needs hardware. A hardware wallet is the safer way to do this step, never a requirement for
   using the tool.

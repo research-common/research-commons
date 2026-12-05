@@ -36,6 +36,9 @@ func sweepArgs(w *world) [][]string {
 		if c.Writes {
 			continue // a writer needs a key and its own arguments: its own tests cover it
 		}
+		if c.Name == "recovery check" {
+			continue // it reads a phrase at a terminal or a device and refuses --json: its own tests cover it (reckeys_inforce_test.go)
+		}
 		if len(c.Args) == 0 || c.Args[0].Optional {
 			out = append(out, words(c))
 			continue

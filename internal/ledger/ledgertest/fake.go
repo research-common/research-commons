@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/decred/dcrd/dcrec/secp256k1/v4"
+	"golang.org/x/crypto/sha3"
+
 	"github.com/research-common/research-commons/internal/ledger"
 	"github.com/research-common/research-commons/internal/sig"
 )
@@ -55,6 +57,8 @@ type App struct {
 	// AddressSeed, when set, is the seed the get-address command derives from (the device holds another seed than
 	// the one it signs with: a fault no real device has, to reach the connector's address check).
 	AddressSeed string
+	// Checksummed: the get-address answer's text is in EIP-55 mixed case, as a real Ethereum app may send it.
+	Checksummed bool
 
 	// Hold: a review (a signing request's last chunk, or an address to confirm) stays on the screen until Decide is
 	// called (Reject says how the holder decides) or the transport carrying it is closed. While it is on the screen
@@ -282,8 +286,34 @@ func (a *App) address(p1 byte, data []byte, closed <-chan struct{}) []byte {
 	out := []byte{65}
 	out = append(out, priv.PubKey().SerializeUncompressed()...)
 	out = append(out, 40)
-	out = append(out, hex.EncodeToString(sig.Address(priv.PubKey()))...)
+	text := hex.EncodeToString(sig.Address(priv.PubKey()))
+	if a.Checksummed {
+		text = eip55(text)
+	}
+	out = append(out, text...)
 	return sw(ledger.SWOK, out...)
+}
+
+// eip55 is a lowercase hex address (no 0x) in EIP-55 mixed case: a letter is upper case where the matching nibble of
+// keccak256(the lowercase text) is 8 or more.
+// EIP55 is exported for the fake's own test.
+func EIP55(lower string) string { return eip55(lower) }
+
+func eip55(lower string) string {
+	h := sha3.NewLegacyKeccak256()
+	h.Write([]byte(lower))
+	d := h.Sum(nil)
+	b := []byte(lower)
+	for i, c := range b {
+		n := d[i/2] >> 4
+		if i%2 == 1 {
+			n = d[i/2] & 0xf
+		}
+		if c >= 'a' && c <= 'f' && n >= 8 {
+			b[i] = c - 'a' + 'A'
+		}
+	}
+	return string(b)
 }
 
 func (a *App) sign(p1 byte, data []byte, closed <-chan struct{}) []byte {

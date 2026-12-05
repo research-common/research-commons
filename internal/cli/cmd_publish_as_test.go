@@ -17,7 +17,7 @@ import (
 func idSetup(t *testing.T, alg, perms string) (root, worker *idHome, ident, d, grant string) {
 	t.Helper()
 	root, worker = newIDHome(t, alg), newIDHome(t, alg)
-	ident = string(root.ok("identity", "new").Members["identity"].(canon.String))
+	ident = string(root.ok("identity", "new", "--profile", "fixed-root-v1").Members["identity"].(canon.String))
 	d = firstID(t, worker.ok("publish", "--kind", "authored", "--content", worker.file("c0", "worker first line"), "--licence", "CC0-1.0"))
 	root.pullFrom(worker)
 	grant = string(root.ok("identity", "grant", "--identity", ident, "--delegate", worker.signer, "--delegate-inception", d, "--permissions", perms).Members["grant"].(canon.String))
@@ -113,7 +113,7 @@ func TestPublishAsAmendsOtherKeyOwn(t *testing.T) {
 	for _, alg := range []string{wire.AlgEd25519, wire.AlgEIP191} {
 		t.Run(alg, func(t *testing.T) {
 			root, k1, k2 := newIDHome(t, alg), newIDHome(t, alg), newIDHome(t, alg)
-			ident := string(root.ok("identity", "new").Members["identity"].(canon.String))
+			ident := string(root.ok("identity", "new", "--profile", "fixed-root-v1").Members["identity"].(canon.String))
 			d1 := firstID(t, k1.ok("publish", "--kind", "authored", "--content", k1.file("c0", "k1 first line"), "--licence", "CC0-1.0"))
 			d2 := firstID(t, k2.ok("publish", "--kind", "authored", "--content", k2.file("c0", "k2 first line"), "--licence", "CC0-1.0"))
 			root.pullFrom(k1)

@@ -89,14 +89,14 @@ func TestIdentityCommands(t *testing.T) {
 			root := newIDHome(t, alg)
 			// dry run: prints the exact statement, writes nothing
 			before := storeBytes(t, root.store)
-			dry := root.ok("identity", "new", "--dry-run", "--ts", "2026-11-13T00:00:00Z")
+			dry := root.ok("identity", "new", "--profile", "fixed-root-v1", "--dry-run", "--ts", "2026-11-13T00:00:00Z")
 			if !strings.Contains(string(canon.Encode(dry)), `"profile":"fixed-root-v1"`) || dry.Members["committed"] != canon.Bool(false) {
 				t.Fatalf("dry run: %s", canon.Encode(dry))
 			}
 			if storeBytes(t, root.store) != before {
 				t.Fatal("dry run wrote")
 			}
-			o := root.ok("identity", "new", "--ts", "2026-11-13T00:00:00Z")
+			o := root.ok("identity", "new", "--profile", "fixed-root-v1", "--ts", "2026-11-13T00:00:00Z")
 			ident := string(o.Members["identity"].(canon.String))
 			if ident != firstID(t, dry) {
 				t.Fatalf("dry-run id %s != signed id %s", firstID(t, dry), ident)
@@ -110,7 +110,7 @@ func TestIdentityCommands(t *testing.T) {
 			}
 			// the root key is no longer fresh
 			before = storeBytes(t, root.store)
-			if r := root.run("identity", "new"); r.code != ExitWrong || !strings.Contains(r.stdout, "root-key-not-fresh") {
+			if r := root.run("identity", "new", "--profile", "fixed-root-v1"); r.code != ExitWrong || !strings.Contains(r.stdout, "root-key-not-fresh") {
 				t.Fatalf("second inception: %d %s", r.code, r.stdout)
 			}
 			// worker machine
@@ -186,7 +186,7 @@ func TestIdentityGrantSortsTargetSets(t *testing.T) {
 	for _, alg := range []string{wire.AlgEd25519, wire.AlgEIP191} {
 		t.Run(alg, func(t *testing.T) {
 			root, worker := newIDHome(t, alg), newIDHome(t, alg)
-			ident := string(root.ok("identity", "new", "--ts", "2026-11-13T00:00:00Z").Members["identity"].(canon.String))
+			ident := string(root.ok("identity", "new", "--profile", "fixed-root-v1", "--ts", "2026-11-13T00:00:00Z").Members["identity"].(canon.String))
 			d := firstID(t, worker.ok("publish", "--kind", "authored", "--content", worker.file("c0", "worker first line"), "--licence", "CC0-1.0"))
 			root.pullFrom(worker)
 			a, b, c := strings.Repeat("1", 64), strings.Repeat("a", 64), strings.Repeat("c", 64)

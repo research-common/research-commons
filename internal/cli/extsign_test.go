@@ -161,7 +161,7 @@ func TestExternalSigningEndToEnd(t *testing.T) {
 
 			// inception
 			before := storeBytes(t, root.store)
-			newCmd := append([]string{"identity", "new"}, ts...)
+			newCmd := append([]string{"identity", "new", "--profile", "fixed-root-v1"}, ts...)
 			pp, pkg := root.prepare("new.pkg", newCmd...)
 			structuredSummary(t, pkg, "inception", "identity", "root", "profile")
 			if storeBytes(t, root.store) != before {
@@ -299,7 +299,7 @@ func TestExternalSigningAborts(t *testing.T) {
 		t.Run(alg, func(t *testing.T) {
 			ts := []string{"--ts", "2026-11-14T00:00:00Z"}
 			root := newExtHome(t, alg)
-			pp, pkg := root.prepare("new.pkg", append([]string{"identity", "new"}, ts...)...)
+			pp, pkg := root.prepare("new.pkg", append([]string{"identity", "new", "--profile", "fixed-root-v1"}, ts...)...)
 			if r := root.complete([]string{"identity", "new"}, pp, root.sign("new.sig", pkg)); r.code != ExitOK {
 				t.Fatalf("inception: %s", r.stdout)
 			}
@@ -407,12 +407,12 @@ func TestExternalSigningAborts(t *testing.T) {
 				{"identity", "grant", "--complete", gp, "--signature", good, "--ts", "2026-11-14T00:00:00Z"},
 				{"identity", "grant", "--complete", gp},
 				{"identity", "grant", "--prepare", root.path("x.pkg"), "--complete", gp},
-				{"identity", "new", "--prepare", root.path("x.pkg")},
-				{"identity", "new", "--prepare", root.path("x.pkg"), "--signer", root.signer, "--key", root.keyF},
-				{"identity", "new", "--prepare", root.path("x.pkg"), "--signer", root.signer, "--dry-run"},
-				{"identity", "new", "--signer", root.signer},
-				{"identity", "new", "--signature", good},
-				{"identity", "new", "--prepare", gp, "--signer", root.signer}, // never overwritten
+				{"identity", "new", "--profile", "fixed-root-v1", "--prepare", root.path("x.pkg")},
+				{"identity", "new", "--profile", "fixed-root-v1", "--prepare", root.path("x.pkg"), "--signer", root.signer, "--key", root.keyF},
+				{"identity", "new", "--profile", "fixed-root-v1", "--prepare", root.path("x.pkg"), "--signer", root.signer, "--dry-run"},
+				{"identity", "new", "--profile", "fixed-root-v1", "--signer", root.signer},
+				{"identity", "new", "--profile", "fixed-root-v1", "--signature", good},
+				{"identity", "new", "--profile", "fixed-root-v1", "--prepare", gp, "--signer", root.signer}, // never overwritten
 				{"publish", "--kind", "describes", "--about", ident, "--prepare", root.path("x.pkg"), "--signer", root.signer},
 				{"publish", "--kind", "authored", "--content", gp, "--licence", "CC0-1.0", "--as", ident, "--grant", ident, "--prepare", root.path("x.pkg"), "--signer", root.signer},
 				{"publish", "--kind", "authored", "--content", gp, "--licence", "CC0-1.0", "--as", ident, "--grant", ident, "--no-holds", "--intended-for", ident + "/" + ident, "--prepare", root.path("x.pkg"), "--signer", root.signer},
@@ -461,7 +461,7 @@ func TestExternalSigningEligibilityLost(t *testing.T) {
 		t.Run(alg, func(t *testing.T) {
 			ts := []string{"--ts", "2026-11-14T00:00:00Z"}
 			root := newIDHome(t, alg)
-			ident := string(root.ok(append([]string{"identity", "new"}, ts...)...).Members["identity"].(canon.String))
+			ident := string(root.ok(append([]string{"identity", "new", "--profile", "fixed-root-v1"}, ts...)...).Members["identity"].(canon.String))
 			worker := newIDHome(t, alg)
 			d := firstID(t, worker.ok("publish", "--kind", "authored", "--content", worker.file("c0", "w"), "--licence", "CC0-1.0"))
 			root.pullFrom(worker)
@@ -518,7 +518,7 @@ func TestExternalSigningEligibilityLost(t *testing.T) {
 func TestPrepareCompleteDigest(t *testing.T) {
 	root := newExtHome(t, wire.AlgEd25519)
 	p := root.path("new.pkg")
-	r := root.run("identity", "new", "--prepare", p, "--signer", root.signer, "--ts", "2026-11-14T00:00:00Z")
+	r := root.run("identity", "new", "--profile", "fixed-root-v1", "--prepare", p, "--signer", root.signer, "--ts", "2026-11-14T00:00:00Z")
 	if r.code != ExitOK {
 		t.Fatal(r.stdout)
 	}

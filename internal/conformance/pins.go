@@ -32,10 +32,11 @@ var NoteDocs = map[string]string{
 	"task-contracts":      "docs/DESIGN-notes-task-contracts.md",
 	"fixed-root identity": "docs/DESIGN-notes-fixed-root-identity.md",
 	"signing-package":     "docs/DESIGN-notes-signing-package-v2.md",
+	"recoverable-root":    "docs/DESIGN-notes-recoverable-root-identity.md",
 }
 
 // noteOrder is the order the coverage tables list the other notes in.
-var noteOrder = []string{"wire-format", "storage", "execution", "bitcoin-time", "task-contracts", "fixed-root identity", "signing-package"}
+var noteOrder = []string{"wire-format", "storage", "execution", "bitcoin-time", "task-contracts", "fixed-root identity", "signing-package", "recoverable-root"}
 
 // Section is one numbered section, invariant or worked example of a note. Body includes the text of its
 // subsections, so a quotation pinned to §5.3 may sit in §5.3.1.
