@@ -180,6 +180,9 @@ For identity I at generation g, with root R, lineage start D and commitment K:
      changing nothing.
    - b. If the reader does not support the statement's algorithm, the identity is **unknown**. (Both
      required algorithms are supported by every reader, so this is a case for a later algorithm only.)
+     This unknown is a statement about the reader, not about the identity: it is reached only for the
+     algorithm and signer string the owner committed to, and it ends when the reader supports that
+     algorithm (RR-24 c). Until then a holder of R who knows the committed pair can cause it.
    - c. If it is not a valid `identity_recovery` for I at `seq` 0, with a signature that verifies, it is void.
    - d. If its signer is or was a root of I, or is the successor it names, it is void (RR-30).
 
@@ -206,6 +209,13 @@ For identity I at generation g, with root R, lineage start D and commitment K:
 4. Grants of every generation are grants of I. The current root can cut a grant an earlier root issued. A
    recovery closes no grant by itself: the new root cuts the ones it no longer wants.
 5. The answer is a function of the set of statements held. Delivery order cannot change it.
+
+**Nothing reads unknown for a key the owner did not name.** Every statement this section judges is tied to a key
+the owner chose before its algorithm or its missing lines can make anything unknown: the root's lines by the
+verified inception, a handover by the root in force, a carried statement by the committed algorithm and signer
+string (step 1a comes first), a successor by the recovery the committed key signed. A check added to this
+section keeps that order: compare with what an authenticated statement of the identity names, and only then ask
+whether the reader can verify.
 
 **Which acts are the identity's to answer for.** The fixed-root note (its §5.1) binds a delegate's act to I only
 through a grant signed by I's root, so that an outsider's claim cannot stall I: an unbound act's denial or
@@ -254,7 +264,7 @@ built from signed lines there.
 | RR-21 | Every subset of RR-02's statements | No subset reads generation 1 with a thief grant counting. |
 | RR-22 | A complete recovery, plus a second valid one whose `last_good` is not held | Unknown: a possible rival is never passed over. |
 | RR-23 | More recoveries than the reader's own limit (which is at least 64) | Unknown, with the limit as the reason. Never a guess at the current root. A chain of 64 recoveries is followed by every reader. |
-| RR-24 | A handover whose carried recovery statement (a) is by the committed key and does not verify; (b) is by another key, under an algorithm the reader does not support; (c) is by the committed key under the committed algorithm, which the reader does not support | (a) Void. (b) Void: the commitment is compared first, so a holder of R alone cannot cause unknown. (c) Unknown; it needs both keys. |
+| RR-24 | A handover whose carried recovery statement (a) is by the committed key and does not verify; (b) is by another key, under an algorithm the reader does not support; (c) is by the committed key under the committed algorithm, which the reader does not support | (a) Void. (b) Void: the commitment is compared first, so a holder of R alone cannot cause unknown. (c) Unknown on a reader without that algorithm, which cannot check the signature, so there a holder of R who knows the committed algorithm and signer string can cause it without the recovery key. It clears when the reader gains the algorithm: the statement then reads void as in (a), or completes if the recovery key signed it. |
 | RR-26 | R is replaced by R′, a thief of R′ grants, R′ is replaced by R″ with `last_good` before that grant. A third recovery then names R′ as the successor | Void: R″ stays the root, and the thief's grant stays void. Found by the reference model after this note was first posted; the first version of §5 let the grant count again. |
 | RR-25 | The root signs a statement outside its vocabulary (an ordinary `authored`, say: issue #271). Then (b) the owner recovers with `last_good` before that line, or (c) with `last_good` at or after it | Unknown, as in the fixed-root profile. (b) Current at generation 1: the line is outside the kept prefix. (c) That recovery is void, as in RR-19: still unknown, and a second recovery as in (b) clears it. |
 | RR-27 | The recovery key signs recovery A; the owner abandons it and publishes a different recovery B with a handover. Later a holder of R obtains A's bytes and hands A over | With A's successor line held: **retired for good**, by R and a file, with no second key stolen. Without that line: unknown. A second signing with the same effect would have been harmless (RR-07). §7.3 says what the tool does about it. |
@@ -551,7 +561,7 @@ equal to what the tests declare by a test in `internal/conformance`.
 | C-id-66 | §5, §6 (handle RR-21) | Every subset of RR-02's statements | No subset reads generation 1 with a thief grant counting. |
 | C-id-67 | §5, §6 (handle RR-22) | A complete recovery, plus a second valid one whose `last_good` is not held | Unknown: a possible rival is never passed over. |
 | C-id-68 | §5, §6 (handle RR-23) | More recoveries than the reader's own limit (which is at least 64) | Unknown, with the limit as the reason. Never a guess at the current root. A chain of 64 recoveries is followed by every reader. |
-| C-id-69 | §5, §6 (handle RR-24) | A handover whose carried recovery statement (a) is by the committed key and does not verify; (b) is by another key, under an algorithm the reader does not support; (c) is by the committed key under the committed algorithm, which the reader does not support | (a) Void. (b) Void: the commitment is compared first, so a holder of R alone cannot cause unknown. (c) Unknown; it needs both keys. |
+| C-id-69 | §5, §6 (handle RR-24) | A handover whose carried recovery statement (a) is by the committed key and does not verify; (b) is by another key, under an algorithm the reader does not support; (c) is by the committed key under the committed algorithm, which the reader does not support | (a) Void. (b) Void: the commitment is compared first, so a holder of R alone cannot cause unknown. (c) Unknown on a reader without that algorithm, which cannot check the signature, so there a holder of R who knows the committed algorithm and signer string can cause it without the recovery key. It clears when the reader gains the algorithm: the statement then reads void as in (a), or completes if the recovery key signed it. |
 | C-id-70 | §5, §6 (handle RR-25) | The root signs a statement outside its vocabulary (an ordinary `authored`, say: issue #271). Then (b) the owner recovers with `last_good` before that line, or (c) with `last_good` at or after it | Unknown, as in the fixed-root profile. (b) Current at generation 1: the line is outside the kept prefix. (c) That recovery is void, as in RR-19: still unknown, and a second recovery as in (b) clears it. |
 | C-id-71 | §5, §6 (handle RR-26) | R is replaced by R′, a thief of R′ grants, R′ is replaced by R″ with `last_good` before that grant. A third recovery then names R′ as the successor | Void: R″ stays the root, and the thief's grant stays void. Found by the reference model after this note was first posted; the first version of §5 let the grant count again. |
 | C-id-72 | §5, §6 (handle RR-27) | The recovery key signs recovery A; the owner abandons it and publishes a different recovery B with a handover. Later a holder of R obtains A's bytes and hands A over | With A's successor line held: **retired for good**, by R and a file, with no second key stolen. Without that line: unknown. A second signing with the same effect would have been harmless (RR-07). §7.3 says what the tool does about it. |
