@@ -42,6 +42,10 @@ Details worth knowing:
 - `images` entries are not checked when the file is read, but an entry that is not a digest makes every run that
   consults the list refuse (the list fails closed). An absent `images` member means no allowlist; a present
   but empty `images` array is an allowlist that admits no image, so every sandbox run is refused.
+- A comparator is a workflow. When a `protocol` workflow's re-run produces different bytes, the comparator its
+  author declared runs under this same file, so it needs its own admission: its author in `exec_signers` or its
+  spec digest in `exec_workflows`. Admitting the workflow does not admit its comparator. A comparator that is not
+  admitted is not run, and the comparison is `unchecked`.
 - Only the sandbox profile is run. A workflow with no pinned image is refused before it starts.
 
 ## Not expressible yet

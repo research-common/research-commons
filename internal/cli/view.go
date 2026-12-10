@@ -102,11 +102,24 @@ func buildView(s *store.Store, rp *policy.Policy, tv *btctime.Verifier, opts ...
 	// time context (claims-model note I14; storage note §5.1). The blob index re-hashes on every question.
 	base := []resolve.Option{resolve.WithTimeVerifier(btctime.TimeVerifier{V: tv}), resolve.WithPolicy(rp),
 		resolve.WithBlobIndex(verifiedBlobs{s}), resolve.WithReadTime(Now()), resolve.WithActorEligibility(actors),
+		resolve.WithComparator(noReadComparator{}),
 		// a batch observation's request log is read from the captured content this store holds (claims §5.3.1);
 		// read only when such an observation is viewed
 		resolve.WithObservedContent(gate.NewMemoContent(prepinContent{st: s}, 0))}
 	r := resolve.New(logs, append(base, opts...)...)
 	return &view{r: r, logs: logs, st: s, timeV: tv, evidence: map[string]btctime.Evidence{}, actors: actors}, nil
+}
+
+// noReadComparator is the resolver's comparator on every read surface: reading runs nothing (this package imports
+// nothing that executes), so a pair of different outputs under a `protocol` workflow is `unchecked` here, and the
+// words say where a comparator does run (KNOWN-LIMITS L-27).
+type noReadComparator struct{}
+
+// NoReadComparatorWhy is what a read surface says of a comparison it did not make.
+const NoReadComparatorWhy = "this command runs no comparator; commons verify <digest> --rerun --exec-policy <file> runs it on your own re-run"
+
+func (noReadComparator) Compare(_, _, _ string) (string, string) {
+	return "unchecked", NoReadComparatorWhy
 }
 
 // deliverLogs delivers every installed statement into its signer's log: the per-key logs every read surface

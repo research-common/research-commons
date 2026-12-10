@@ -26,7 +26,7 @@ func init() {
 		Flags:   rerunFlags,
 		Prepare: prepareRerun,
 		Before:  rerunBefore,
-		Help:    "Statement-only by default: verify reads the statements this store holds and runs nothing. With --rerun (a blob only) and --exec-policy <file>, the reader re-runs the derivation under its own execution policy and the re-run's token replaces the derivation cause; without a policy the re-run is unchecked and nothing runs. Exit 0 checked and passed, 1 a completed comparison disagreed, 3 could not check, 4 nothing to re-run, 5 environment mismatch.",
+		Help:    "Statement-only by default: verify reads the statements this store holds and runs nothing. With --rerun (a blob only) and --exec-policy <file>, the reader re-runs the derivation under its own execution policy and the re-run's token replaces the derivation cause; without a policy the re-run is unchecked and nothing runs. Under a protocol workflow, a re-run with different bytes is judged by the workflow's declared comparator, itself a workflow the policy must admit (its author or its hash); a comparator that cannot run leaves the re-run unchecked, with the reason. Without --rerun no comparator runs, so different outputs under a protocol workflow read unchecked and no view shows T1. Exit 0 checked and passed, 1 a completed comparison disagreed, 3 could not check, 4 nothing to re-run, 5 environment mismatch.",
 		Run:     verifyCmd})
 	Register(&Command{Name: "explain", Examples: []string{"commons explain --store store <digest>"}, Summary: "the statements, policy, evaluator and time context behind every token shown", Args: refKey, Store: true, ReaderPolicy: true,
 		Flags:   []Flag{sinceFlag},

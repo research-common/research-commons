@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"strings"
+	"sync"
 )
 
 // ComparatorRunner runs comparators as workflows, under the same profile and boundary as any workflow (execution
@@ -29,8 +30,56 @@ type ComparatorRunner struct {
 	Replication map[string]string
 	// Blobs supplies the comparator's code and the outputs being compared, by digest.
 	Blobs map[string][]byte
+	// Lookup, when set, reads a blob Blobs does not carry (the reader's store). Staging re-hashes whatever it
+	// returns.
+	Lookup func(digest string) ([]byte, bool)
 	// Profile is the invoking run's profile ("" = sandbox).
 	Profile string
+	// Ctx is the invoking command's context (nil = context.Background()); StagingRoot is where the comparator's
+	// staging directory goes ("" = the OS temp directory).
+	Ctx         context.Context
+	StagingRoot string
+
+	mu      sync.Mutex
+	offered map[string][]byte
+}
+
+// Offer hands the runner bytes that no store holds yet: the output a run has just produced, which a re-run's
+// comparison needs before anything is installed (Rerun and PlanPublish offer every output they compare).
+func (c *ComparatorRunner) Offer(digest string, data []byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.offered == nil {
+		c.offered = map[string][]byte{}
+	}
+	c.offered[digest] = data
+}
+
+func (c *ComparatorRunner) blob(digest string) ([]byte, bool) {
+	c.mu.Lock()
+	b, ok := c.offered[digest]
+	c.mu.Unlock()
+	if ok {
+		return b, true
+	}
+	if b, ok = c.Blobs[digest]; ok {
+		return b, true
+	}
+	if c.Lookup != nil {
+		return c.Lookup(digest)
+	}
+	return nil, false
+}
+
+// offerer is a Comparator that takes a run's fresh outputs (ComparatorRunner).
+type offerer interface {
+	Offer(digest string, data []byte)
+}
+
+func offer(cmp Comparator, o OutputBlob) {
+	if x, ok := cmp.(offerer); ok && o.Digest != "" {
+		x.Offer(o.Digest, o.Bytes)
+	}
 }
 
 // Compare implements the resolver's Comparator.
@@ -58,9 +107,20 @@ func (c *ComparatorRunner) Compare(comparator, a, b string) (string, string) {
 	}
 	// the two outputs replace the spec's placeholder inputs; the spec's own pins name the comparator, not data
 	spec.Inputs = []Input{{Name: "a", Ref: a}, {Name: "b", Ref: b}}
-	blobs := map[string][]byte{spec.Code: c.Blobs[spec.Code], a: c.Blobs[a], b: c.Blobs[b]}
-	res, err := Execute(context.Background(), c.Policy, c.Runner, Invocation{
-		Request: Request{Spec: spec, Signer: c.Signers[comparator], Profile: c.Profile}, Blobs: blobs})
+	blobs := map[string][]byte{}
+	for _, d := range []string{spec.Code, a, b} {
+		data, ok := c.blob(d)
+		if !ok {
+			return "unchecked", "comparator not run: blob " + d + " is not held here (the comparison needs the comparator's code and both outputs; fetch them)"
+		}
+		blobs[d] = data
+	}
+	ctx := c.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	res, err := Execute(ctx, c.Policy, c.Runner, Invocation{
+		Request: Request{Spec: spec, Signer: c.Signers[comparator], Profile: c.Profile}, Blobs: blobs, StagingRoot: c.StagingRoot})
 	if err != nil {
 		return "unchecked", "comparator not run: " + err.Error()
 	}

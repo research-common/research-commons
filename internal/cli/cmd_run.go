@@ -95,8 +95,13 @@ type PlanRequest struct {
 	Own              []OwnAuthored
 	Of               map[string]string
 	Mode, Comparator string
-	Disclosures      map[string]map[string]canon.Value
-	MediaTypes       map[string]string
+	// ComparatorDecl is the declared comparator as this store holds it (nil when none is declared); Policy and
+	// Blob are the run's own, for the comparison a re-run of different bytes under `protocol` needs.
+	ComparatorDecl *ComparatorDecl
+	Policy         *ExecPolicy
+	Blob           func(digest string) ([]byte, bool)
+	Disclosures    map[string]map[string]canon.Value
+	MediaTypes     map[string]string
 	// CaptureAt, WindowFrom and WindowTo are filled for an acquisition; RequestLog names its request log output.
 	CaptureAt, WindowFrom, WindowTo string
 	RequestLog                      string
@@ -421,7 +426,7 @@ func runCmd(c *Ctx) (*Obj, int, error) {
 		out.set("published", boolV(false)).set("why", textV("the run did not complete ("+res.Detail+"): a run that did not complete emits nothing"))
 		return out.set("exit", intV(int64(code))).set("exit_name", textV(ExitName(code))), code, nil
 	}
-	q := PlanRequest{Of: p.of, Mode: mode, Comparator: comparator, Disclosures: p.disclosures, MediaTypes: p.media, RequestLog: p.requestLog}
+	q := PlanRequest{Of: p.of, Mode: mode, Comparator: comparator, ComparatorDecl: v.comparatorDecl(comparator), Policy: p.policy, Blob: v.readBlob, Disclosures: p.disclosures, MediaTypes: p.media, RequestLog: p.requestLog}
 	if info.Acquisition {
 		q.CaptureAt, q.WindowFrom, q.WindowTo = utcText(end), utcText(start), utcText(end)
 	}

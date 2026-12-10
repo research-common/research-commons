@@ -75,7 +75,8 @@ func (b *Bridge) Plan(r *cli.RunResult, q cli.PlanRequest) ([]cli.PlannedStateme
 	if !ok {
 		return nil, errors.New("clirun: the run result is not this bridge's")
 	}
-	in := run.PublishInput{Spec: h.spec, Result: h.res, Of: q.Of, Mode: q.Mode, Comparator: q.Comparator, Cmp: b.Comparator,
+	in := run.PublishInput{Spec: h.spec, Result: h.res, Of: q.Of, Mode: q.Mode, Comparator: q.Comparator,
+		Cmp:         b.comparator(context.Background(), q.Policy, q.Comparator, q.ComparatorDecl, q.Blob),
 		Disclosures: q.Disclosures, MediaTypes: q.MediaTypes, CaptureAt: q.CaptureAt, WindowFrom: q.WindowFrom, WindowTo: q.WindowTo}
 	for _, o := range q.Own {
 		in.Own = append(in.Own, run.HeldAuthored{ID: o.ID, Digest: o.Digest})
