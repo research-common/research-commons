@@ -365,6 +365,10 @@ func recovery(b *canon.Object) *identitymodel.Recovery {
 // the algorithm); its validity from the reader's status. A handover whose carried member did not parse as a
 // statement is Invalid at the reader and never reaches here with a nil statement, but a nil is still read as
 // nothing, never as a statement.
+//
+// It only reports: the commitment is computed whether or not the signature could be checked, so that the model
+// compares it with the commitment in force before it looks at Authentication (identitymodel's judgeHandover, which
+// states the rule and is where a new check belongs).
 func carried(c *wire.Statement) identitymodel.Carried {
 	if c == nil {
 		return identitymodel.Carried{Authentication: identitymodel.RejectedSignature, Validity: identitymodel.Invalid}
