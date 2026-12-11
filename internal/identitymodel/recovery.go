@@ -162,6 +162,13 @@ func void(why string) verdict { return verdict{status: Denied, why: why} }
 // void" list: the successor (a fresh key, not a root, not a committed recovery key, with its succession held), the
 // next commitment (unused), and the kept prefix (a line of this root's lineage holding no key event and no line
 // outside the vocabulary).
+//
+// The order of (a) and (b) is the rule of the note's §5, "nothing reads unknown for a key the owner did not name":
+// each statement is tied to a key the owner chose (the root's lines by the verified inception, a handover by the
+// root in force, a carried statement by the committed algorithm and signer string, a successor by the recovery the
+// committed key signed) before a missing algorithm or a missing line may make anything unknown. A check added here
+// compares with what an authenticated statement of the identity names first, and only then asks whether the reader
+// can verify.
 func (s *Snapshot) judgeHandover(e *evaluation, cur *generation, f Fact, identity ID, used map[string]bool, roots map[Key]bool) verdict {
 	if f.Validity != Understood || len(shapeReasons(f)) != 0 {
 		return void("handover not understood")
