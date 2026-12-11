@@ -41,6 +41,8 @@ type RerunRequest struct {
 	// Mode, Comparator and Match are the workflow's declarations (from its authored statement, never the spec).
 	Mode, Comparator string
 	Match            []string
+	// ComparatorDecl is the declared comparator as this store holds it; nil when the workflow declares none.
+	ComparatorDecl *ComparatorDecl
 	// PinEnv is the pinned environment record (provenance.environment), nil when none was recorded.
 	PinEnv *canon.Object
 	// Output names the pinned output ("" = the spec's only output); Digest is the pinned blob.
@@ -58,6 +60,29 @@ type RerunResult struct {
 	Exit          int
 	Explain       []string
 	Refused       string
+}
+
+// ComparatorDecl is a declared comparator as the reader's store holds it (execution note §5.3): the comparator is
+// itself a workflow, so it has a spec blob and an `authored` statement of its own.
+type ComparatorDecl struct {
+	// Spec is the comparator's spec blob; nil when it is not held here.
+	Spec []byte
+	// Signer is the comparator's default author (admission by signer, §2.3) and Replication the mode that
+	// author declares for it; both "" when no default author declares them. Only `bytes` is run.
+	Signer, Replication string
+}
+
+// comparatorDecl reads the declared comparator k from the held set; nil when k is "".
+func (v *view) comparatorDecl(k string) *ComparatorDecl {
+	if k == "" {
+		return nil
+	}
+	d := &ComparatorDecl{}
+	d.Signer, d.Replication, _, _, _ = v.workflowDecl(k)
+	if spec, ok := v.readBlob(k); ok {
+		d.Spec = spec
+	}
+	return d
 }
 
 // Rerunner runs a re-run. The binary supplies one; tests supply fakes.
@@ -344,7 +369,7 @@ func (v *view) verifyRerun(c *Ctx, d string) (*Obj, int, error) {
 		return stopped("the workflow spec blob "+pin.workflow+" is not held here: nothing ran (fetch it)", false)
 	}
 	res, err := c.Env.Rerun.Rerun(context.Background(), RerunRequest{Policy: pol, Spec: spec, Signer: signer, Mode: mode,
-		Comparator: comparator, Match: match, PinEnv: pin.env, Digest: d, Blob: v.readBlob})
+		Comparator: comparator, ComparatorDecl: v.comparatorDecl(comparator), Match: match, PinEnv: pin.env, Digest: d, Blob: v.readBlob})
 	if err != nil {
 		var p *Problem
 		if errors.As(err, &p) {

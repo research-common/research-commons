@@ -116,6 +116,19 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
 
 ### Fixed
 
+- `verify --rerun` and `run --publish` now run a `protocol` workflow's declared comparator. The binary configured no
+  comparator runner, so a re-run that produced different bytes under a `protocol` workflow always read `unchecked`
+  ("no comparator runner configured", exit 3), and `run --publish` refused to sign a `reproduced` for it. The
+  comparator now runs as a workflow on the same sandbox, under the reader's own execution policy: `match` exits 0,
+  `diverged` exits 1, `not comparable` exits 3, and `run --publish` signs the `reproduced` with the result and the
+  comparator's hash. The comparator needs its own admission in the policy (its default author in `exec_signers` or
+  its spec digest in `exec_workflows`); one that is not admitted, not held, not declared `replication: bytes`, or
+  whose spec is not the comparator interface (inputs `a` and `b`, output `verdict`, no network) is not run, and the result is
+  `unchecked` with that reason, which `run --publish` now repeats when it publishes nothing. Still not built
+  (KNOWN-LIMITS L-27): `show`, `list` and `verify` without `--rerun` run no comparator, so two held runs with
+  different bytes read `unchecked` and no view shows `T1`; a `reproduced` does not carry the comparator run's
+  environment record.
+
 - **The recovery commitment of the recoverable-root profile covers the recovery key's algorithm as well as its signer
   string** (#309; note §4, new scenario RR-32, case C-id-77). It was a digest of the signer string alone, and the
   reader accepts a known key form under an algorithm it does not know. So a handover carrying the committed key's

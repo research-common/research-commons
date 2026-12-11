@@ -350,6 +350,13 @@ exploration, produces a `describes` statement ("compared under K′: …"), neve
 runs under the same profile and boundary as the workflow (§6), with the two outputs as its only inputs and no
 network, and its own environment record is nested inside the `reproduced` statement.
 
+**What the tool runs today.** `verify --rerun` and `run --publish` run the declared comparator on the reader's own
+re-run, under the reader's execution policy: the comparator is admitted by its author or its hash like any
+workflow (§2.3), and one the policy does not admit compares nothing (`unchecked`). Two parts of this section are
+not built. The read commands run no comparator, so two held runs with different bytes are never compared by
+`show`, `list` or `verify` without `--rerun`. And the comparator's environment record is not written into the
+`reproduced` statement: the statement names the comparator by hash and carries the re-run's record only.
+
 **The comparator interface**. A comparator is a workflow spec (§1) with exactly two inputs, named
 `a` and `b`, which the reader fills with the two outputs in ascending digest order; no network; and exactly
 one output, named `verdict`, whose bytes are `match`, `diverged` or `not comparable`, optionally followed by

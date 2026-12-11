@@ -358,6 +358,8 @@ func Rerun(ctx context.Context, p *Policy, rn Runner, inv Invocation, pin Pin, c
 			stopped = &t
 		}
 		got = o.Digest
+		// the re-run's bytes are in no store: a comparator runner reads them from here
+		offer(cmp, o)
 	}
 	d := Decide(pin, Fields(res.Record.Object()), stopped, got, cmp, p.AcceptNative)
 	d.Explain = append(slices.Clone(res.Explain), d.Explain...)

@@ -3,6 +3,7 @@ package run
 import (
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/research-common/research-commons/internal/canon"
 	"github.com/research-common/research-commons/internal/refusal"
@@ -141,7 +142,7 @@ func PlanPublish(in PublishInput) ([]Planned, error) {
 			continue
 		}
 		prov := object("workflow", canon.String(in.Spec.Digest), "inputs", strings2array(in.Spec.InputDigests()), "environment", env)
-		of, tok := in.reproduces(o)
+		of, tok, why := in.reproduces(o)
 		if of == "" {
 			b := disclosed(in.Disclosures[o.Name])
 			b.set("content", content)
@@ -154,7 +155,7 @@ func PlanPublish(in PublishInput) ([]Planned, error) {
 			// the comparison could not run (no comparator, mode undeclared): a reproduced needs a result, so
 			// the re-run emits nothing and says why (wire §5: match, diverged, not-comparable)
 			return nil, &refusal.Refusal{Class: refusal.Operational, Reason: "nothing to publish",
-				Detail: "output " + strconv.Quote(o.Name) + " re-runs " + of + " and the comparison is " + tok.String() + "; a reproduced needs a completed comparison"}
+				Detail: "output " + strconv.Quote(o.Name) + " re-runs " + of + " and the comparison is " + tok.String() + whyText(why) + "; a reproduced needs a completed comparison"}
 		}
 		b := &builder{o: &canon.Object{Members: map[string]canon.Value{}}}
 		b.set("of", canon.String(of))
@@ -171,14 +172,14 @@ func PlanPublish(in PublishInput) ([]Planned, error) {
 
 // reproduces finds the runner's own `authored` this output re-runs (§5.1): one with the same bytes is a match;
 // otherwise the one named in Of, or the only one when the run has one output and the runner one statement.
-func (in PublishInput) reproduces(o OutputBlob) (string, Token) {
+func (in PublishInput) reproduces(o OutputBlob) (string, Token, []string) {
 	for _, h := range in.Own {
 		if h.Digest == o.Digest {
 			t := Token{Kind: Match}
 			if in.Mode == "protocol" {
 				t.Identical = true
 			}
-			return h.ID, t
+			return h.ID, t, nil
 		}
 	}
 	var pin *HeldAuthored
@@ -192,10 +193,19 @@ func (in PublishInput) reproduces(o OutputBlob) (string, Token) {
 		pin = &in.Own[0]
 	}
 	if pin == nil {
-		return "", Token{}
+		return "", Token{}, nil
 	}
-	t, _ := compareOutputs(Pin{Mode: in.Mode, Comparator: in.Comparator, Digest: pin.Digest}, o.Digest, in.Cmp, nil)
-	return pin.ID, t
+	offer(in.Cmp, o)
+	t, why := compareOutputs(Pin{Mode: in.Mode, Comparator: in.Comparator, Digest: pin.Digest}, o.Digest, in.Cmp, nil)
+	return pin.ID, t, why
+}
+
+// whyText is the comparison's own explanation, for the refusal that says nothing was published.
+func whyText(why []string) string {
+	if len(why) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(why, "; ") + ")"
 }
 
 func observedBody(in PublishInput, o OutputBlob, content, env *canon.Object) *canon.Object {

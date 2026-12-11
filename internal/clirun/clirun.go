@@ -17,14 +17,36 @@ import (
 // Bridge runs re-runs on Runner (the OCI sandbox in the binary, a fake under test).
 type Bridge struct {
 	Runner run.Runner
-	// Comparator runs a protocol workflow's comparator; nil = none configured (the comparison is unchecked).
+	// Comparator, when set, replaces the comparator runner the bridge builds per request (tests). The bridge
+	// builds one for every request whose workflow declares a comparator: see comparator.
 	Comparator run.Comparator
 	// StagingRoot is where staging directories go ("" = the OS temp directory).
 	StagingRoot string
 }
 
-// Sandbox is the binary's bridge: re-runs on the OCI sandbox runner (execution note §2.1), no comparator runner.
+// Sandbox is the binary's bridge: re-runs on the OCI sandbox runner (execution note §2.1). A protocol workflow's
+// comparator runs on the same runner, under the same execution policy (comparator).
 func Sandbox() *Bridge { return &Bridge{Runner: &run.OCI{}} }
+
+// comparator is the comparator runner for one request (execution note §5.3): the declared comparator k as the
+// reader's store holds it, run as a workflow on the bridge's runner under the reader's own execution policy, so
+// it is admitted by its author or its hash like any workflow and a comparator the policy does not admit
+// compares nothing (`unchecked`, with the reason). Blobs are read from the store when a comparison asks; the
+// run's fresh output is offered by the execution layer. nil when the workflow declares no comparator.
+func (b *Bridge) comparator(ctx context.Context, pol *cli.ExecPolicy, k string, d *cli.ComparatorDecl, blob func(string) ([]byte, bool)) run.Comparator {
+	if b.Comparator != nil {
+		return b.Comparator
+	}
+	if k == "" || d == nil || pol == nil {
+		return nil
+	}
+	cr := &run.ComparatorRunner{Ctx: ctx, Policy: Policy(pol), Runner: b.Runner, Lookup: blob, StagingRoot: b.StagingRoot,
+		Specs: map[string][]byte{}, Signers: map[string]string{k: d.Signer}, Replication: map[string]string{k: d.Replication}}
+	if d.Spec != nil {
+		cr.Specs[k] = d.Spec
+	}
+	return cr
+}
 
 // Policy converts the CLI's execution policy into the execution layer's. Grants, native and own keys stay
 // empty: the provisional file format has no place for them.
@@ -54,7 +76,7 @@ func (b *Bridge) Rerun(ctx context.Context, q cli.RerunRequest) (cli.RerunResult
 	}
 	pin := run.Pin{Mode: q.Mode, Comparator: q.Comparator, Match: q.Match, Env: run.Fields(q.PinEnv), Output: q.Output, Digest: q.Digest}
 	inv := run.Invocation{Request: run.Request{Spec: spec, Signer: q.Signer}, Blobs: blobs, StagingRoot: b.StagingRoot}
-	_, d, err := run.Rerun(ctx, Policy(q.Policy), b.Runner, inv, pin, b.Comparator)
+	_, d, err := run.Rerun(ctx, Policy(q.Policy), b.Runner, inv, pin, b.comparator(ctx, q.Policy, q.Comparator, q.ComparatorDecl, q.Blob))
 	if err != nil {
 		var r *refusal.Refusal
 		if errors.As(err, &r) {

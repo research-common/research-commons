@@ -625,6 +625,36 @@ var limits = []limit{
 			return same && refused && len(cut) == 1 && cut[0] == branch, r1.stdout + r2.stdout
 		},
 	},
+	{
+		id:  "L-27",
+		gap: "Only `verify --rerun` and `run --publish` run a `protocol` workflow's comparator, and only on the reader's own re-run. `show`, `list` and `verify` without `--rerun` run nothing, so two held runs with different bytes are never compared: they read `unchecked`, `verify` exits 3, and no view shows `T1`. A signed `reproduced: match` does not change that (a signed result is never graded). A `reproduced` names its comparator by hash and does not carry the comparator run's environment record",
+		sources: []limitSource{
+			{file: "docs/DESIGN-notes-execution.md", says: "The read commands run no comparator, so two held runs with different bytes are never compared by `show`, `list` or `verify` without `--rerun`."},
+			{file: "docs/DESIGN-notes-execution.md", says: "the comparator's environment record is not written into the `reproduced` statement"},
+			{help: []string{"verify"}, says: "Without --rerun no comparator runs, so different outputs under a protocol workflow read unchecked and no view shows T1."},
+			{file: "CHANGELOG.md", says: "KNOWN-LIMITS L-27"},
+		},
+		probe:  "two keys derive different bytes under a `protocol` workflow that names a comparator: `verify` exits 3 with grade `unchecked`, `show` says the command runs no comparator, and no read command has an `--exec-policy` option except `verify`, where it applies only with `--rerun`",
+		closes: "a read command that runs the declared comparator over held runs under the reader's execution policy (an explicit option), so the group can read `T1`",
+		open: func(t *testing.T) (bool, string) {
+			for _, c := range Commands() {
+				if !slices.Contains([]string{"show", "list", "explain", "status"}, c.Name) {
+					continue
+				}
+				for _, f := range c.Flags {
+					if strings.Contains(f.Name, "exec") || strings.Contains(f.Name, "comparator") || strings.Contains(f.Name, "compare") {
+						return false, c.Name + " --" + f.Name
+					}
+				}
+			}
+			w := fixture(t)
+			r := w.run("verify", dig("prot1"), "--json")
+			sh := w.run("show", dig("prot1"))
+			noPol := w.run("verify", dig("prot1"), "--exec-policy", "nowhere.json")
+			return r.code == ExitCouldNot && jsonOf(t, r).Members["grade"] == canon.String("unchecked") &&
+				strings.Contains(sh.stdout, NoReadComparatorWhy) && !strings.Contains(sh.stdout, "T1") && noPol.code == ExitDidNotStart, r.stdout + sh.stdout
+		},
+	},
 }
 
 // TestDocumentedLimits: C-core-07.

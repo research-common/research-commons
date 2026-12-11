@@ -103,3 +103,49 @@ func TestOCIRunPublish(t *testing.T) {
 		t.Fatalf("containers left: %s", left)
 	}
 }
+
+// TestOCIProtocolComparator: execution note §5.3 on the OCI sandbox, through the bridge exactly as the binary builds
+// it (no comparator set on it). The workflow writes a fixed figure and a fresh random token, so no two runs share
+// bytes; its comparator, a second sandboxed script, compares the figure only. `verify --rerun` reads match (exit 0)
+// where it used to read unchecked, `run --publish` signs a reproduced naming the comparator, and no container is
+// left by either run.
+func TestOCIProtocolComparator(t *testing.T) {
+	img := ociImage(t)
+	nonce := make([]byte, 8)
+	if _, err := rand.Read(nonce); err != nil {
+		t.Fatal(err)
+	}
+	label := "research-commons.test=" + hex.EncodeToString(nonce)
+	step := []byte("printf '1.00 %s\\n' \"$(cat /proc/sys/kernel/random/uuid)\" > \"$OUT_DIR/result.txt\"\n")
+	compare := []byte("a=$(cut -d' ' -f1 /in/a); b=$(cut -d' ' -f1 /in/b)\nif [ -n \"$a\" ] && [ \"$a\" = \"$b\" ]; then echo match; else echo diverged; fi > \"$OUT_DIR/verdict\"\n")
+	w := newProtoWorld(t, cmpOpts{image: object("reference", canon.String(img.Reference), "digest", canon.String(img.Digest)), code: step, cmpCode: compare})
+	bridge := func() *Bridge { return &Bridge{Runner: &run.OCI{Label: label}} }
+	cmd := func(args ...string) result {
+		var o, e strings.Builder
+		b := bridge()
+		env := &cli.Env{Stdout: &o, Stderr: &e, Getenv: func(string) string { return "" }, Getwd: func() (string, error) { return w.root, nil },
+			Build: cli.Build{Version: "test", Commit: "0000000"}, Exec: b, Rerun: b}
+		return result{cli.Main(args, env), o.String() + e.String()}
+	}
+	pub := []string{"run", "--json", w.spec, "--exec-policy", w.policy, "--publish", "--key", w.key}
+	want(t, "first", cmd(pub...), 0, `"committed":true`, `"kind":"authored"`)
+	au := w.statements("authored")
+	if len(au) != 1 {
+		t.Fatalf("%d authored", len(au))
+	}
+	first, _ := member(au[0].Body, "content", "digest").(canon.String)
+	r := cmd("verify", "--json", string(first), "--rerun", "--exec-policy", w.policy)
+	want(t, "verify --rerun", r, 0, `"about":"re-run","state":"match"`)
+	if strings.Contains(r.stdout, "identical bytes") || strings.Contains(r.stdout, "no comparator runner configured") {
+		t.Fatalf("the re-run did not go through the comparator: %s", r.stdout)
+	}
+	want(t, "reproduced", cmd(pub...), 0, `"kind":"reproduced"`, `"state":"match"`)
+	rp := w.statements("reproduced")
+	if len(rp) != 1 || member(rp[0].Body, "comparator") != canon.String(w.cmp) || member(rp[0].Body, "result") != canon.String("match") ||
+		member(rp[0].Body, "content", "digest") == canon.Value(first) {
+		t.Fatalf("reproduced: %d", len(rp))
+	}
+	if left := containersLabelled(t, label); left != "" {
+		t.Fatalf("containers left: %s", left)
+	}
+}
