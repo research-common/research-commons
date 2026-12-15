@@ -90,7 +90,7 @@ func TestLedgerSpeculos(t *testing.T) {
 
 	store := drillStore(t)
 	pp := filepath.Join(t.TempDir(), "new.pkg")
-	if r := runIn(store, nil, "identity", "new", "--ts", "2026-11-16T00:00:00Z", "--prepare", pp, "--signer", signer, "--json"); r.code != ExitOK {
+	if r := runIn(store, nil, "identity", "new", "--profile", "fixed-root-v1", "--ts", "2026-11-16T00:00:00Z", "--prepare", pp, "--signer", signer, "--json"); r.code != ExitOK {
 		t.Fatalf("prepare: %d %s", r.code, r.stdout)
 	}
 	sign := func(target string, out string) result {
@@ -114,7 +114,7 @@ func TestLedgerSpeculos(t *testing.T) {
 		t.Fatalf("sign: %d %s%s", r.code, r.stdout, r.stderr)
 	}
 	sb, _ := os.ReadFile(sigF)
-	r = runIn(store, nil, "identity", "new", "--complete", pp, "--signature", sigF, "--json")
+	r = runIn(store, nil, "identity", "new", "--profile", "fixed-root-v1", "--complete", pp, "--signature", sigF, "--json")
 	if r.code != ExitOK {
 		t.Fatalf("complete: %d %s", r.code, r.stdout)
 	}

@@ -185,6 +185,9 @@ func beginExternal(c *Ctx, kind string) *Problem {
 		return nil
 	}
 	allowed := []string{"complete", "signature", "prev", "json", "store"}
+	if kind == kindHandover {
+		allowed = append(allowed, "cut", "cut-signature", "retire-on-rival") // keep-and-cut and the rival override (§5.1 step 4, §5.3)
+	}
 	if kind == "" {
 		allowed = append(allowed, "content")
 	}
@@ -211,7 +214,7 @@ func beginExternal(c *Ctx, kind string) *Problem {
 	switch {
 	case kind != "" && st.Kind != kind:
 		return badPackage("the package is not for this command", "it prepares a "+st.Kind+"; this command completes a "+kind, comp, "run the command the package was prepared with")
-	case kind == "" && st.Actor == nil && (keyEventKind(st.Kind) || packageTag(st) != 2):
+	case kind == "" && st.Actor == nil && (keyEventKind(st.Kind) || recoveryKind(st.Kind) || packageTag(st) != 2):
 		return badPackage("the package is not for this command", "it prepares a "+st.Kind+" that acts for no identity; publish --complete completes an act (publish --as) or a bare key's edition or withdraw_approval", comp,
 			"run the command the package was prepared with")
 	}
@@ -247,6 +250,7 @@ func beginExternal(c *Ctx, kind string) *Problem {
 	}
 	switch st.Kind {
 	case "identity_inception":
+		idnewFlagsFromEnvelope(body, setFlag)
 	case "identity_grant":
 		d, _ := body.Members["delegate"].(*canon.Object)
 		setFlag("identity", str(body, "identity"))
@@ -264,6 +268,8 @@ func beginExternal(c *Ctx, kind string) *Problem {
 		setFlag("reason", str(body, "reason"))
 	case "revoke_key", "rotate_key":
 		// set by the command's own completion (keyEventFromPackage)
+	case kindSuccession, kindRecovery, kindHandover:
+		recoveryFlagsFromPackage(st, setFlag) // the recovery statements (rc-signing-package/2 §5)
 	default: // an act, or a bare key's edition or withdraw_approval: publish with the package's body as its draft
 		plain := &canon.Object{Members: map[string]canon.Value{}}
 		for _, k := range body.Keys {
@@ -313,14 +319,17 @@ var packageMembers2 = []string{"alg", "envelope", "format", "log_head", "log_tip
 
 // packageTag is the package format a statement's envelope determines: 1 for the four identity actions (an
 // identity's inception, grant or cut; an act for an identity), 2 for a bare key's edition or withdraw_approval (rc/1,
-// or rc/2 marker-only) and for a key event (rc/1 revoke_key or rotate_key), 0 for every other statement (no package
-// carries it).
+// or rc/2 marker-only), for a key event (rc/1 revoke_key or rotate_key) and for the three rc/2 recovery statements
+// (identity_succession, identity_recovery, identity_handover), 0 for every other statement (no package carries it).
 func packageTag(st *wire.Statement) int {
 	if packageAction(st) {
 		return 1
 	}
 	if st.Actor != nil {
 		return 0
+	}
+	if recoveryPackageKind(st) {
+		return 2 // the recovery statements (rc-signing-package/2 §5)
 	}
 	switch st.Kind {
 	case "edition", "withdraw_approval":
@@ -427,16 +436,23 @@ func inspectPackageFormat(pkg *canon.Object, path, scope string) (*wire.Statemen
 			"sign this statement with --key or --ledger on the store's machine; a package route for it does not exist")
 	case tag == 0:
 		return nil, 0, nil, usage("package-kind-unsupported", "the package's envelope is not one of the actions "+SigningPackageFormat2+" carries",
-			"a "+SigningPackageFormat2+" package carries a bare key's edition or withdraw_approval, or a key's revoke_key or rotate_key; this envelope is an "+st.RC+" "+st.Kind+"; nothing was done",
+			"a "+SigningPackageFormat2+" package carries a bare key's edition or withdraw_approval, a key's revoke_key or rotate_key, or a recovery statement (identity_succession, identity_recovery, identity_handover); this envelope is an "+st.RC+" "+st.Kind+"; nothing was done",
 			scope, "sign this statement with --key or --ledger on the store's machine", path)
 	default:
 		return nil, 0, nil, usage("package-format-mismatch", "the package's format is not the one its envelope determines",
 			"an "+st.RC+" "+st.Kind+" is packaged as "+packageFormat(tag)+", and this package is tagged "+string(fs)+"; one statement has one package form; nothing was done",
 			scope, "prepare the statement again with this release; do not edit a package", path)
 	}
+	if why := idnewUnpackagedInception(st); why != "" {
+		return nil, 0, nil, bad("the package's envelope is not one of the actions this format carries", why,
+			"sign this inception with the root's key file on the store's machine; a package route for it does not exist yet")
+	}
 	if m := unpreparedMember(env, st); m != "" {
 		return nil, 0, nil, bad("the package's envelope carries what --prepare never writes", "envelope member "+m+" is not the one --prepare writes for this statement",
 			"prepare the statement again; do not edit a package")
+	}
+	if prob := recoveryPackageCheck(st, scope, path); prob != nil {
+		return nil, 0, nil, prob
 	}
 	var mm []packageMismatch
 	add := func(member, detail string) { mm = append(mm, packageMismatch{member: member, detail: detail}) }
@@ -567,6 +583,9 @@ func checkPackage(pkg *canon.Object, path string) (*wire.Statement, *Problem) {
 	if len(mm) > 0 {
 		return nil, mm[0].problem(mm, path, ExitDidNotStart)
 	}
+	if prob := carriedUnverifiable(st, "option --complete", path); prob != nil {
+		return nil, prob
+	}
 	return st, nil
 }
 
@@ -638,6 +657,8 @@ func logHead(h head) canon.Value {
 //	           last_good (null when absent), merges ([] when none), tips (the package's log_tips)
 //	rotate:    action, major, successor, merges, tips
 //
+// and the recovery statements' summaries (summaryOfRecovery: succession, recovery, handover).
+//
 // A member the envelope does not carry is null. tips is the package's log_tips, read only for a key event (nil for
 // a /1 package).
 func summaryOf(st *wire.Statement, tips canon.Value) *canon.Object {
@@ -649,6 +670,9 @@ func summaryOf(st *wire.Statement, tips canon.Value) *canon.Object {
 		return canon.Null{}
 	}
 	if st.Actor == nil {
+		if o := summaryOfRecovery(st, get); o != nil {
+			return o
+		}
 		if o := summaryOf2(st, tips, get); o != nil {
 			return o
 		}
@@ -791,6 +815,8 @@ func reviewOf(sum *canon.Object, signer string) listV {
 			l = append(l, textV("soft ("+str("reason")+"): "+signer+"'s history keeps counting"))
 		}
 		return append(l, textV(tipsReview))
+	case actionSuccession, actionRecovery, actionHandover:
+		return reviewOfRecovery(sum, signer)
 	case actionRotate:
 		return texts("retire the key "+signer+" and name "+str("successor")+" as its successor: "+signer+" signs nothing more that counts; the successor inherits no claims; this cannot be undone",
 			tipsReview)
@@ -929,7 +955,7 @@ func preparedResult(c *Ctx, out *Obj, s signed, h head) (*Obj, int, error) {
 		pkg.Keys = append(pkg.Keys, "log_tips")
 		pkg.Members["log_tips"] = tv
 	}
-	f, err := os.OpenFile(x.prepare, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	f, err := os.OpenFile(x.prepare, os.O_WRONLY|os.O_CREATE|os.O_EXCL, packageMode(s.st))
 	if err != nil {
 		if errors.Is(err, os.ErrExist) {
 			return nil, 0, usage("package-exists", "the package file already exists", "a package is never overwritten; nothing was done", "option --prepare", "name a new file", x.prepare)
@@ -955,6 +981,18 @@ func preparedResult(c *Ctx, out *Obj, s signed, h head) (*Obj, int, error) {
 		set("summary", rawV{sum}).set("review", reviewOf(sum, s.st.Signer)).set("committed", boolV(false)).
 		set("next", textV("review the summary; sign the package's pae bytes (base64-decoded, unchanged) with "+s.st.Signer+" ("+s.st.Alg+"); then run this command with --complete "+x.prepare+" --signature <file|->"))
 	return out, ExitOK, nil
+}
+
+// packageMode is the mode a statement's package file is created with (less the umask). A handover's package carries
+// the signed recovery statement whole, which until it is published is as sensitive as the recovery key (recoverable-
+// root note §7.3); a recovery's package names the recovery key's address beside the identity before any published
+// line does, the link the commitment exists to hide (§4). Both are for their owner alone. Every other package keeps
+// the mode it always had.
+func packageMode(st *wire.Statement) os.FileMode {
+	if recoveryPackageKind(st) && (st.Kind == kindRecovery || st.Kind == kindHandover) {
+		return 0o600
+	}
+	return 0o644
 }
 
 // envelopeOf is the unsigned envelope of a statement read by wire.CheckUnsigned.

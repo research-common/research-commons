@@ -16,7 +16,7 @@ import (
 func preparedAt(t *testing.T, alg, ts string) (*extHome, string, *canon.Object) {
 	t.Helper()
 	root := newExtHome(t, alg)
-	pp, pkg := root.prepare("new.pkg", "identity", "new", "--ts", ts)
+	pp, pkg := root.prepare("new.pkg", "identity", "new", "--profile", "fixed-root-v1", "--ts", ts)
 	return root, pp, pkg
 }
 
@@ -102,7 +102,7 @@ func TestPackageShowPaeOut(t *testing.T) {
 	for _, alg := range []string{wire.AlgEd25519, wire.AlgEIP191} {
 		t.Run(alg, func(t *testing.T) {
 			root := newExtHome(t, alg)
-			pp, pkg := root.prepare("new.pkg", "identity", "new", "--ts", "2026-11-14T00:00:00Z")
+			pp, pkg := root.prepare("new.pkg", "identity", "new", "--profile", "fixed-root-v1", "--ts", "2026-11-14T00:00:00Z")
 			dev := newSigningMachine(t)
 
 			out := filepath.Join(dev.dir, "new.pae")

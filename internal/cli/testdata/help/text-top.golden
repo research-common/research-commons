@@ -45,11 +45,25 @@ Publish and keys:
                        keeps what you choose
 
 Identity:
-  identity new         create a fixed-root identity: sign its inception with a
-                       fresh root key
+  identity new         create an identity: sign its inception with a fresh root
+                       key, committing to a recovery key (or fixed-root-v1 on
+                       request)
   identity grant       grant a delegate key the right to act for an identity
   identity cut         cut a grant: the delegate's acts after --last-good stop
                        counting for the identity
+  identity succession  sign a successor root's first line: the first step of a
+                       recovery
+  identity recover     sign the recovery key's one statement: replace or close a
+                       recoverable-root identity's root
+  identity handover    sign the current root's handover carrying a signed
+                       recovery: complete a recovery
+  recovery new         make a recovery key: show a new 24-word phrase once, at
+                       the terminal, and print its commitment; writes nothing
+  recovery commitment  print the commitment of a recovery key (typed at the
+                       terminal, from a Ledger device, or a signer string);
+                       signs and writes nothing
+  recovery check       check that a recovery phrase or device holds the recovery
+                       key an identity commits to now; signs and writes nothing
 
 Exchange:
   pull                 admit a package (a store tree in a directory or a tar

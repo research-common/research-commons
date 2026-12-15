@@ -35,6 +35,9 @@ func (v *view) keyObj(key string) *Obj {
 	if rl := v.rootLinesFor(key); len(rl) > 0 {
 		o.set("ordinary_root_lines", rl)
 	}
+	if ro := v.rootOfFor(key); len(ro) > 0 {
+		o.set("root_of", ro)
+	}
 	return o
 }
 

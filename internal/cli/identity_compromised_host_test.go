@@ -64,7 +64,7 @@ func TestIdentityCompromisedHostDrill(t *testing.T) {
 			hub := &idHome{t: t, store: drillStore(t)}
 
 			// 1. setup on the operational host
-			np, npkg := root.prepare("new.pkg", append([]string{"identity", "new"}, ts...)...)
+			np, npkg := root.prepare("new.pkg", append([]string{"identity", "new", "--profile", "fixed-root-v1"}, ts...)...)
 			r := root.complete([]string{"identity", "new"}, np, offSign(np, paeSum(npkg)))
 			if r.code != ExitOK {
 				t.Fatalf("inception: %d %s", r.code, r.stdout)

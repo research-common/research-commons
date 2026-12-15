@@ -54,9 +54,9 @@ func TestPackageShowKeySignEndToEnd(t *testing.T) {
 			dev := newSigningMachine(t)
 
 			// inception: prepare on A, carry the package to the signing machine
-			newCmd := append([]string{"identity", "new"}, ts...)
+			newCmd := append([]string{"identity", "new", "--profile", "fixed-root-v1"}, ts...)
 			pp, pkg := root.prepare("new.pkg", newCmd...)
-			prepOut := jsonOf(t, root.run(append(newCmd[:2:2], "--prepare", root.path("again.pkg"), "--signer", root.signer, "--ts", ts[1])...))
+			prepOut := jsonOf(t, root.run(append(newCmd[:4:4], "--prepare", root.path("again.pkg"), "--signer", root.signer, "--ts", ts[1])...))
 			show := dev.run("package", "show", pp, "--json")
 			if show.code != ExitOK {
 				t.Fatalf("package show: %d %s%s", show.code, show.stdout, show.stderr)
@@ -144,7 +144,7 @@ func TestPackageShowKeySignRefusals(t *testing.T) {
 	for _, alg := range []string{wire.AlgEd25519, wire.AlgEIP191} {
 		t.Run(alg, func(t *testing.T) {
 			root := newExtHome(t, alg)
-			pp, pkg := root.prepare("new.pkg", "identity", "new", "--ts", "2026-11-14T00:00:00Z")
+			pp, pkg := root.prepare("new.pkg", "identity", "new", "--profile", "fixed-root-v1", "--ts", "2026-11-14T00:00:00Z")
 			dev := newSigningMachine(t)
 			other := newExtHome(t, alg)
 			mutated := func(name string, f func(p *canon.Object)) string {
@@ -284,7 +284,7 @@ func TestRetiredPackageFormat(t *testing.T) {
 	for _, alg := range []string{wire.AlgEd25519, wire.AlgEIP191} {
 		t.Run(alg, func(t *testing.T) {
 			root := newExtHome(t, alg)
-			_, pkg := root.prepare("new.pkg", "identity", "new", "--ts", "2026-11-14T00:00:00Z")
+			_, pkg := root.prepare("new.pkg", "identity", "new", "--profile", "fixed-root-v1", "--ts", "2026-11-14T00:00:00Z")
 			dev := newSigningMachine(t)
 			old := clonePkg(pkg)
 			old.Members["format"] = canon.String("rc-signing-package/0")
@@ -335,7 +335,7 @@ func TestKeySignRefusesUnpreparedMembers(t *testing.T) {
 	for _, alg := range []string{wire.AlgEd25519, wire.AlgEIP191} {
 		t.Run(alg, func(t *testing.T) {
 			root := newExtHome(t, alg)
-			_, pkg := root.prepare("new.pkg", "identity", "new", "--ts", "2026-11-14T00:00:00Z")
+			_, pkg := root.prepare("new.pkg", "identity", "new", "--profile", "fixed-root-v1", "--ts", "2026-11-14T00:00:00Z")
 			dev := newSigningMachine(t)
 			for _, c := range []struct {
 				member string
@@ -393,7 +393,7 @@ func TestPackageRefusesUnsupportedAction(t *testing.T) {
 	for _, alg := range []string{wire.AlgEd25519, wire.AlgEIP191} {
 		t.Run(alg, func(t *testing.T) {
 			root := newExtHome(t, alg)
-			_, pkg := root.prepare("new.pkg", "identity", "new", "--ts", "2026-11-14T00:00:00Z")
+			_, pkg := root.prepare("new.pkg", "identity", "new", "--profile", "fixed-root-v1", "--ts", "2026-11-14T00:00:00Z")
 			dev := newSigningMachine(t)
 			ctrl := canon.Array{objOf("identity", canon.String(strings.Repeat("c", 64))), objOf("key", canon.String(root.signer))}
 			if string(canon.Encode(ctrl[0])) > string(canon.Encode(ctrl[1])) {

@@ -372,7 +372,9 @@ root: ordinary line`, a label only: the hub admits, readers count), and `show <i
 and `show <root key>` list the held ones under `ordinary_root_lines`. One list of allowed
 events serves the reader's root walk and the writer, so the two cannot disagree. The writer
 sees only its own store: R used with a store that does not hold I's inception, or by
-another implementation, is not refused, which is what the hub label is for.
+another implementation, is not refused, which is what the hub label is for. Under the
+recoverable-root profile a root can also be a successor, whose lineage starts at its
+`identity_succession`; that note's §7.4 says how the same dedication is enforced for it.
 
 Recovery: if the line never left the store that wrote it, remove it there (its statement
 file under `statements/`, plus any unfinished journal record naming it that `commons

@@ -78,7 +78,7 @@ func pkg1Run(t *testing.T) []pkg1Step {
 		steps = append(steps, pkg1Step{name: name, complete: complete, content: filepath.Base(content), pkg: b, sig: sig, line: lineOf(t, h.store, id)})
 		return id
 	}
-	ident := do(root, "inception", append([]string{"identity", "new"}, ts...), []string{"identity", "new"}, "")
+	ident := do(root, "inception", append([]string{"identity", "new", "--profile", "fixed-root-v1"}, ts...), []string{"identity", "new"}, "")
 	c0 := filepath.Join(worker.dir, "c0")
 	os.WriteFile(c0, []byte("worker first line"), 0o644)
 	r := runIn(worker.store, nil, append([]string{"publish", "--kind", "authored", "--content", c0, "--licence", "CC0-1.0", "--key", workF, "--json"}, ts...)...)

@@ -16,6 +16,7 @@ import (
 	"github.com/research-common/research-commons/internal/ledger"
 	"github.com/research-common/research-commons/internal/otscal"
 	"github.com/research-common/research-commons/internal/store"
+	"github.com/research-common/research-commons/internal/tty"
 )
 
 // Optional link-time stamps: go build -ldflags "-X main.version=1.0.0-rc.1 -X main.commit=$(git rev-parse HEAD)".
@@ -41,6 +42,9 @@ func main() {
 	// SIGINT and SIGTERM are caught only while a device waits for the holder's review, so the command can close
 	// the device cleanly and say that a review may still be open on it; anywhere else they act as the system's.
 	env.Interrupt = interrupts
+	// The terminal is used only by the recovery-key commands: recovery new shows the phrase on it, and a typed phrase
+	// is read from it with echo off. A redirected stream is not a terminal, so those commands refuse there.
+	env.Terminal = tty.Std()
 	os.Exit(cli.Main(os.Args[1:], env))
 }
 

@@ -35,7 +35,7 @@ format is frozen for 1.0**: the wire majors `rc/1` and `rc/2` (the fixed-root id
 new release candidate, not a silent change. Still provisional: `--json` output (L-12) and execution policy files
 (`rc-exec-policy/0`). The fixed-root identity profile's **reader is
 active** (`rc/2` statements are verified and identity actors evaluated from the statements you hold), and so is
-its **writer**: `commons identity new|grant|cut` administer an identity and `publish --as <identity> --grant <id>`
+its **writer**: `commons identity new|grant|cut` administer an identity (`identity new` creates a `recoverable-root-v1` identity by default and needs `--recovery <commitment>`; `--profile fixed-root-v1` creates one with no recovery key) and `publish --as <identity> --grant <id>`
 acts for one, signed from a key file or through an external-signing package (`--prepare`, then `package show` and
 `key sign` on a machine that holds the key and no store, then `--complete`); `key sign --ledger` signs that package
 with a Ledger device running the Ethereum app (tested against a fake of the app and the emulator, and drilled on a physical Nano X; USB on Linux and macOS).
@@ -179,7 +179,7 @@ data commits onto it, and push again. Pushing straight to the hub's default bran
 | [`docs/DESIGN-notes-bitcoin-time.md`](docs/DESIGN-notes-bitcoin-time.md) | time evidence from Bitcoin |
 | [`docs/DESIGN-notes-fixed-root-identity.md`](docs/DESIGN-notes-fixed-root-identity.md) | the fixed-root identity profile (`rc/2`; reader and writer active, frozen) |
 | [`docs/DESIGN-notes-collection-approval.md`](docs/DESIGN-notes-collection-approval.md) | who must sign a curated edition: an optional signed proposal versus a required pair |
-| [`docs/DESIGN-notes-recoverable-root-identity.md`](docs/DESIGN-notes-recoverable-root-identity.md) | the recoverable-root identity profile (`rc/2`; reader active, no writer yet): an identity whose root can be replaced with a committed cold key |
+| [`docs/DESIGN-notes-recoverable-root-identity.md`](docs/DESIGN-notes-recoverable-root-identity.md) | the recoverable-root identity profile (`rc/2`; reader active; `identity new` writes its inception and is the default; no command writes a recovery yet): an identity whose root can be replaced with a committed cold key |
 | [`docs/DESIGN-notes-signing-package-v2.md`](docs/DESIGN-notes-signing-package-v2.md) | proposal, not implemented: a revised signing package for bare-key approvals, key events and recovery |
 | [`docs/CONFORMANCE.md`](docs/CONFORMANCE.md) | the test plan: every required outcome and what covers it |
 | [`docs/CLI-OUTPUTS.md`](docs/CLI-OUTPUTS.md) | exit codes, state tokens, error shape |

@@ -1,12 +1,20 @@
 # Recoverable-root identity profile (`recoverable-root-v1` on `rc/2`): proposal
 
-**Status: the reader is implemented; no writer is.** The reader (`1.0.0-rc.2`, pull request for issue #274)
-evaluates this profile as §5 states it, with the scenarios of §6 as its conformance cases (§10, C-id-46 to
-C-id-77). No command writes a `recoverable-root-v1` inception or any of the three kinds: readers ship one
-release before writers, as they did for the fixed-root profile, so an identity made under this profile today
-would be read everywhere before anything could make one. The names in §4 are the ones the reader uses. The note
-is written compromise matrix first and scenarios second, and only then the vocabulary, so the rules can be
-judged before their encoding. It builds on the fixed-root profile (`DESIGN-notes-fixed-root-identity.md`, "the
+**Status: the reader is implemented, and the writer of every statement of the profile.** The reader (`1.0.0-rc.2`,
+pull request for issue #274) evaluates this profile as §5 states it, with the scenarios of §6 as its conformance cases
+(§10, C-id-46 to C-id-77). `identity new --recovery <commitment>` writes a `recoverable-root-v1` inception (§7.2 step
+2) with a key file; `identity new` with neither option refuses, and `fixed-root-v1` is written only with `--profile
+fixed-root-v1` (§9). `recovery new`, `recovery commitment` and `recovery check` make, commit to and check a recovery key
+(§7.1 to §7.3). `identity succession`, `identity recover` and `identity handover` write the three statements of a
+recovery, with a key file or through `rc-signing-package/2` packages (signing-package note §5), and `identity cut
+--under` writes the new root's cuts with its handover (keep-and-cut, §7.3). A recovery key held as a printed
+phrase with no hardware wallet signs through `key sign --package <recovery package> --phrase` (§7.3, the fallback): the
+phrase typed at the terminal, the key in memory for one signature, a live network interface warned about and not
+refused. Not written yet (KNOWN-LIMITS L-24): The inception has no external-signing package yet (`--prepare` refuses
+it, because the `rc-signing-package/1` summary of an inception does not show the commitment). This note does not decide in which release the writer ships.
+
+The names in §4 are the ones the reader uses. The note is written compromise matrix first and scenarios second,
+and only then the vocabulary, so the rules can be judged before their encoding. It builds on the fixed-root profile (`DESIGN-notes-fixed-root-identity.md`, "the
 fixed-root note") and changes nothing in it.
 
 ## 1. Why
@@ -206,7 +214,7 @@ For identity I at generation g, with root R, lineage start D and commitment K:
      administrative lines inside it count (grants accumulate, cuts apply). Every other line of R is void.
      If there is a successor, continue at generation
      g+1; if not, the identity is **closed**: its kept history counts and nothing new can be administered.
-4. Grants of every generation are grants of I. The current root can cut a grant an earlier root issued. A
+4. Grants of every generation are grants of I. The current root can cut a grant an earlier root issued. Only the current root issues one: `identity grant` signs for the current root and refuses a root a recovery replaced. A
    recovery closes no grant by itself: the new root cuts the ones it no longer wants.
 5. The answer is a function of the set of statements held. Delivery order cannot change it.
 
@@ -287,7 +295,8 @@ with its evaluation.
 
 ## 7. Setting up and holding the recovery key
 
-Command names here are working names. The rules in this section are tool behaviour and guidance, not format:
+Command names here are working names, except `recovery new`, `recovery commitment` and `recovery check`, which
+are implemented under these names. The rules in this section are tool behaviour and guidance, not format:
 the commitment covers a key, and a reader never learns how the key was made or kept.
 
 ### 7.1 One kind of recovery key, two ways to hold it
@@ -330,7 +339,11 @@ sees the secret of the first.
 
 1. **Make the recovery key and get its commitment.**
    - Phrase: `commons recovery new` generates the phrase, shows it once with the path, asks for a few of its
-     words back, and prints the commitment. It writes nothing to disk and keeps nothing.
+     words back, and prints the commitment. It writes nothing to disk and keeps nothing. The same screen
+     shows the key's address, to be written on the same paper: a recovery is prepared on the machine that
+     holds the store by naming that address, and the phrase is never typed there (§7.3). The address signs
+     nothing, but beside the identity it names the key that recovers it, so it is kept with the words. It
+     goes to the terminal only, never to standard output.
    - Device: `commons recovery commitment --ledger` reads the device's address at the path, has the holder
      confirm it on the device, and prints the commitment.
 2. **Create the identity:** `commons identity new --recovery <commitment>`, signed by the root as today (a
@@ -340,10 +353,35 @@ sees the secret of the first.
 so a key that has signed anything can never recover. The tool refuses what it can see: `recovery new` makes
 a fresh key and never takes an existing one; `identity new --recovery`, and the `next` of a recovery, refuse
 a commitment that matches any key the store holds a line of (the root, an earlier root, the successor, a
-delegate, a key of another identity). `recovery check` and `show <identity>` warn when the key behind the
-commitment in force has a log. One recovery key committed by two identities can recover only the first of
+delegate, a key of another identity). `identity recover` refuses it before the recovery key signs, with
+`--prepare` as when signing with a key file (`recovery-key-has-log`, naming the key). With `--complete` the
+recovery key has signed already, and it signs once, so the same finding is a warning and the signed recovery
+is published: refusing there would leave a signed recovery that cannot be replaced. `recovery check` and `show <identity>` warn when the key behind the
+commitment in force has a log. The one exception is the recovery itself: when the key has signed its
+`identity_recovery` of this identity at `seq` 0 (between `identity recover` and `identity handover`), they say a
+recovery by this key is held and that the current root's handover completes it, and after the handover `show`
+says the key is spent. If the store holds other lines of that key beside the recovery, they say so in the same
+note: readers follow the recovery all the same, so "can never recover" would be false. One recovery key committed by two identities can recover only the first of
 them it is used for; nothing in a reader refuses the second, but the second statement cannot be at `seq` 0
-of a log that already has a line.
+of a log that already has a line. Where the tool can see it, it says so: `identity new` warns, naming the
+identity, when its `--recovery` commitment is one an identity the store holds already commits to (in force or
+used), and `identity recover` signs no recovery by a key the store holds a line of.
+
+**A commitment needs only a key's address, never its holder's consent.** Anyone who knows a key's address can
+create an identity that commits to it, so no rule and no refusal may rest on "an identity commits to this key".
+`identity new` with a root key that a held identity commits to as its recovery key is therefore signed, with a
+warning naming that identity, and not refused: a refusal would let a stranger's inception stop a key's holder
+from creating an identity in every store that holds it. The same holds for the commitment: an inception's
+commitment is public, anyone can copy it into an inception of their own, and `identity new` with a commitment
+a held identity already uses is signed with a warning too, and so is `identity succession` by a key that
+another held identity commits to. What an identity itself committed to is different: `identity succession`
+refuses a key the same identity names as a recovery key (RR-31), because that is the identity's own statement
+and no stranger can make it. And since nothing at creation shows the key behind a commitment is held,
+`identity new` ends by naming `recovery check` for the new identity. The warning is for the holder whose own identity it is:
+that inception is the key's first line, and this store's writers sign no recovery by a key with a line
+(`--dry-run` shows the warning before anything is signed). A reader takes no side: it follows a valid
+`identity_recovery` at `seq` 0 whatever else the key signed elsewhere (a second `seq` 0 line is a fork of the
+recovery key's log, not a rival recovery).
 
 **The phrase is the one secret the tool ever prints.** Every other command keeps the rule "key material is
 never printed" (`KEY-FILES.md`). `recovery new` therefore runs only on an interactive terminal: it refuses
@@ -371,7 +409,12 @@ holder runs step 1 personally, on a machine they trust, and hands only the commi
   - **As a printed phrase, with no hardware wallet (the fallback):** on a machine that is offline for the
     purpose, the phrase is typed at a terminal, the key exists in memory for one signature, and only the
     signed statement leaves. The tool warns when it can see a live network connection. It does not refuse:
-    it cannot tell reliably, and a refusal that may be wrong is worse than a warning at this moment.
+    it cannot tell reliably, and a refusal that may be wrong is worse than a warning at this moment. Where it
+    cannot look at all, it says the check did not run.
+    The machine that holds the store prepares the recovery from the key's address (`identity recover
+    --prepare --signer <address>`), which the holder wrote down with the phrase. If that address is lost,
+    `commons recovery commitment --show-signer` shows it again from the typed phrase, on the terminal
+    only, and belongs on the offline machine at this moment: no other command shows a typed key's address.
 
   No route needs hardware. A hardware wallet is the safer way to do this step, never a requirement for
   using the tool.
@@ -407,6 +450,25 @@ holder runs step 1 personally, on a machine they trust, and hands only the commi
     the tool refuses to prepare one.
   - The tool also refuses to prepare a recovery whose new root is a key the identity has committed to as a
     recovery key, the next one included (RR-31), or whose next commitment repeats a used one (RR-15).
+  - It refuses as well a next commitment to a key the store holds a line of (§7.2). No reader voids that
+    recovery; it would complete and leave the identity with a recovery key that can never recover.
+  - It refuses a new root whose log holds any line beside its `identity_succession`
+    (`successor-has-log`, exit 1, the lines named), before the recovery key signs: with a key file, with
+    `--prepare` and in a dry run. §4 asks for a fresh key, and this is where the tool holds to it. A reader
+    scans the new root's whole log from the handover on, so a line already there is judged then: an
+    ordinary statement, or a line whose earlier lines are not held, leaves the identity's acts unknown; a
+    key event, or a line the key's log refuses, denies them. No reader voids the recovery for it, so it
+    would complete and spend the recovery key's one signature, and only a further recovery would repair
+    it. The rule is "any line" and not "any harmful line": a `describes` by the new root changes no answer
+    and is refused too, because the tool cannot list every line a reader will mind and a new root has no
+    reason to have signed anything else. A line that only claims the key and cannot be verified is not
+    counted: no reader scans it, and anyone could deliver one to block a recovery.
+  - With `--complete`, and in `identity handover`, the same finding is a warning naming the lines: the
+    recovery key has signed, and it signs once. The warning says what a reader will read and the way
+    back, a further recovery replacing that root.
+  - The check sees this store only. A line of the new root that this store does not hold, or that arrives
+    after the handover, is not caught: `show <identity>` reports what the identity then reads (§7.4), and
+    the repair is the same further recovery.
   - Before anything is signed, the command lists every root line that would stop counting and, beside each
     grant, how many acts held in the store depend on it.
 - **After a recovery,** destroy the used recovery key and every backup of it (rule 5 and §3: the old pair
@@ -426,6 +488,39 @@ holder runs step 1 personally, on a machine they trust, and hands only the commi
   used recovery key and every copy of it to be destroyed after a recovery. Wiping a device is one act that
   can be checked. A phrase on paper may have copies its holder has forgotten. Where the choice exists, that
   is a reason to hold the recovery key on a device. It is not a requirement (§9).
+- **A new root is dedicated from its first line.** The fixed-root note's rule (its §3: one ordinary statement
+  by the root ends the identity) holds for every root, and a successor's lineage starts at its
+  `identity_succession`: a reader scans the root in force from that line on, so an ordinary statement the
+  key signed before the handover counts against the identity from the handover on, by when it may have left
+  the store that wrote it. The tool's writers therefore refuse an ordinary statement by a key whose first line in the
+  store is its `identity_succession`, from that line on and whether or not a recovery names the key yet
+  (`root-ordinary-line`, exit 1, nothing signed, the identity named). `identity succession` says so when
+  it signs the line (`dedicated`), and so does the review line of its signing package, so the holder learns
+  it then and not at the first refusal. It also says to sign nothing else with the key until the handover:
+  `identity recover` refuses a new root whose log holds any other line (§7.3). The rule rests on the key's own
+  first line, so no one else can bar a key this way; a key that signed a succession no recovery ever
+  adopts stays barred in that store, because a recovery can name a held succession at any later time
+  without a new signature by that key. A new root should be a fresh key in any case (§7.2). `hub check`
+  labels such a line in a change, in words that do not call the key the identity's root: anyone can sign
+  a succession. `show <identity>` and `show <root key>` list under `ordinary_root_lines` the lines of the
+  root readers scan, which after a recovery is the successor. A replaced root's lines outside the kept
+  prefix are not listed, because they change no reader's answer (§5); the writer still refuses them.
+  Once such a line by the root in force has left the store, what restores the identity is a further
+  recovery, replacing that root, whose last good line is before it (`none` when the line follows the
+  succession directly).
+- **`show` says that a root was replaced, and what follows.** An identity's id never changes, so a reader
+  who looks only at an act's answer cannot see that the key administering the identity is a different one.
+  When a recovery has replaced the root, closed the identity or retired it, or a handover of the root
+  cannot be judged, `show <identity>` lists every generation's root under `root_generations`, oldest
+  first: its first line, the handover that replaced it, the last good line kept, and a meaning in words.
+  A replaced root's lines up to the last good line still count, and a grant it issued there stays a grant
+  of the identity; every other line it signs counts for nothing, and it issues no grant and no cut. The
+  root in force is the one readers scan. `show <key>` gives the same for a key that is or was a root
+  (`root_of`), and for a key that has only signed a succession it says that the key is no root of the
+  identity and is dedicated all the same. An identity no recovery has touched prints none of this. It is
+  the reading of the statements held: a reader that does not hold a handover still reads the earlier root
+  as in force, and a recovery the store does not hold is not ruled out. The word is "replaced" and not
+  "rotated": a `rotate_key` is a raw key event, and one on a root's lineage retires the identity (§5).
 - **Recovery is not prevention.** Until a recovery is published and has reached a reader, a stolen root
   acts as the identity for that reader. A resource that must not accept a single stolen key at all still
   needs more than one controller subject.

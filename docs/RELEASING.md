@@ -22,7 +22,7 @@ There is **one** tool version, and one separate format identifier.
   anything else, and it does not move with the tool version: tool `0.5.0` → `0.5.1` → `0.6.0`
   all keep `rc/1` until a change to the format itself forces `rc/2`. Since `0.5.0-alpha.5` the
   identity commands (`identity new`/`grant`/`cut`, `publish --as`) write `rc/2` (the fixed-root
-  identity profile); every other statement is still written as `rc/1`.
+  identity profile, and since the recoverable-root writer the `recoverable-root-v1` inception); every other statement is still written as `rc/1`.
 
 Keep the two independent. Tying the wire major to the tool's SemVer would make every bug-fix
 release imply a format change it doesn't need.

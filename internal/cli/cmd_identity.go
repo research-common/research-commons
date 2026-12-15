@@ -29,13 +29,18 @@ import (
 var reReasonToken = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
 func init() {
-	nflags := append(slices.Clone(writerFlags), extFlags...)
-	Register(&Command{Name: "identity new", Summary: "create a fixed-root identity: sign its inception with a fresh root key",
+	nflags := append(append(slices.Clone(writerFlags), extFlags...), idnewFlags...)
+	Register(&Command{Name: "identity new", Summary: "create an identity: sign its inception with a fresh root key, committing to a recovery key (or fixed-root-v1 on request)",
 		Store: true, Writes: true, Flags: nflags, Prepare: prepareIdentityNew, Run: identityNewCmd,
-		Help: "Signs an identity_inception (rc/2, profile " + wire.FixedRootProfile + ") with --key (or $" + KeyEnv + ") as the first line of that key's log; the identity's id is the inception's statement id. " +
+		Help: "Signs an identity_inception (rc/2) with --key (or $" + KeyEnv + ") as the first line of that key's log; the identity's id is the inception's statement id. " +
+			"By default the profile is " + wire.RecoverableRootProfile + " and --recovery <commitment> is required: the inception commits to one recovery key that can replace a lost or stolen root. " +
+			"Get the commitment where nobody watches: commons recovery new (a phrase) or commons recovery commitment --ledger (a device); hand only the commitment to the machine that runs this command. " +
+			"--profile " + wire.FixedRootProfile + " signs the earlier profile, which has no recovery key, and takes no --recovery; without --profile and without --recovery the command refuses (exit 2). " +
+			"A " + wire.RecoverableRootProfile + " inception is signed with a key file only for now: --prepare refuses it (exit 2), because the " + SigningPackageFormat + " summary would not show the reviewer the commitment; a root that must stay on a device can create a " + wire.FixedRootProfile + " identity through the package. " +
 			"The root key must be fresh: a key with any line in this store is refused (exit 1), since the identity's lineage is the root key's whole log. " +
+			"A root key that an identity held here commits to as its recovery key, and a --recovery commitment that an identity held here already commits to (in force or used by a recovery), are each signed with a warning naming that identity, not refused: a commitment needs only a key's address and is itself public, so a refusal would let a stranger block you; if that identity is yours, use another root or another recovery key (--dry-run shows the warning and signs nothing). " +
 			"That check sees this store only, not any other: use a key generated for this purpose, one that has signed nothing anywhere (the tool cannot see other stores, and an old key's earlier lines would become part of the identity's lineage). " +
-			"Use the root key for administration only (identity grant, identity cut) and keep it offline: it is the identity's only administrator, and fixed-root-v1 has no recovery if it is lost or stolen. " +
+			"Use the root key for administration only (identity grant, identity cut) and keep it offline: it is the identity's only administrator; under " + wire.FixedRootProfile + " it has no recovery if it is lost or stolen. " +
 			"One ordinary statement by the root (an authored, a holds, a genesis) ends the identity: every reader that holds it reads the identity's acts unknown, earlier ones included. Every writer refuses one (exit 1, nothing signed) in a store that holds the inception; describes, anchors and key events stay allowed. " +
 			"--dry-run prints the exact statement and signs nothing; with the same --ts the dry run's id is the id the real run signs, as long as the signer's log has not moved in between (the id commits to prev and seq)." + extHelp})
 	gflags := append(slices.Clone(writerFlags), extFlags...)
@@ -53,7 +58,7 @@ func init() {
 	Register(&Command{Name: "identity grant", Summary: "grant a delegate key the right to act for an identity",
 		Store: true, Writes: true, Flags: gflags, Prepare: prepareIdentityGrant, Run: identityGrantCmd,
 		Help: "Signs an identity_grant (rc/2) with the identity's root key naming --delegate and its seq-0 line --delegate-inception, with the permission set --permissions (profile §3: a kind, its targets, and for authored and observed an amend mode true, false or own). " +
-			"Refused (exit 2) when the delegate is the root key, a permission is malformed, or this reader would not read the grant as valid; refused (exit 1) when your key is not the identity's root or the delegate-inception held here is not the delegate's seq-0 line; exit 3 when the identity is not held here. " +
+			"Refused (exit 2) when the delegate is the root key, a permission is malformed, or this reader would not read the grant as valid; refused (exit 1) when your key is not the identity's current root (for a recoverable identity: the inception's key until a handover is held, then the successor each recovery names; a root a recovery replaced is refused, and a grant signed while a recovery is held and not handed over is signed with a warning that the handover voids it) or the delegate-inception held here is not the delegate's seq-0 line; exit 3 when the identity is not held here. " +
 			"When the delegate-inception line is not held here the grant is signed with a warning: a reader needs that line to place the delegate's acts. " +
 			"The delegate acts with publish --as <identity> --grant <grant id>." + extHelp})
 	cflags := append(slices.Clone(writerFlags), extFlags...)
@@ -73,11 +78,12 @@ func init() {
 			return nil
 		}},
 	)
+	cflags = append(cflags, recflowCutOptions...)
 	Register(&Command{Name: "identity cut", Summary: "cut a grant: the delegate's acts after --last-good stop counting for the identity",
 		Store: true, Writes: true, Flags: cflags, Prepare: prepareIdentityCut, Run: identityCutCmd,
 		Help: "Signs an identity_cut (rc/2) with the identity's root key. It cannot be undone: the delegate's acts under the grant after --last-good count toward nothing for the identity, now and for every reader that holds the cut; the acts at or before it keep counting. --last-good is required (an id, or none to keep nothing); the tool never picks it. It must be a line of the grant's delegate key that this store holds: any line of that key is accepted, a bare-key line (one signed without --as) included, because it only marks a prefix of the key's log, and each act kept must still be signed under this grant to count. A line of any other key is refused. Choosing it is yours alone: name the last act you can attest was the delegate's own, not the last act you have seen, because a thief's act inside the kept prefix keeps counting. " +
 			"Every held act under the grant is listed with what happens to it. --dry-run signs nothing and lists the same. " +
-			"Refused (exit 2) without --last-good or --reason; (exit 1) when your key is not the identity's root, the grant is not the identity's, or --last-good names a line of another key; exit 3 when the identity, the grant or the --last-good line is not held here." + extHelp})
+			"Refused (exit 2) without --last-good or --reason; (exit 1) when your key is not the identity's root, the grant is not the identity's, or --last-good names a line of another key; exit 3 when the identity, the grant or the --last-good line is not held here." + extHelp + recflowCutHelp})
 }
 
 func checkJSONArray(v string) error {
@@ -94,6 +100,7 @@ func checkJSONArray(v string) error {
 type identityPrep struct {
 	pubPrep
 	identity, delegate, delegateInception, grant, lastGood, reason string
+	commitment                                                     string // identity new --recovery: "" for fixed-root-v1
 	perms                                                          canon.Array
 }
 
@@ -114,6 +121,13 @@ func prepareIdentityNew(c *Ctx) *Problem {
 		return prob
 	}
 	p := &identityPrep{}
+	var prob *Problem
+	if p.commitment, prob = idnewResolve(c); prob != nil {
+		return prob
+	}
+	if p.commitment != "" && preparing(c) {
+		return idnewNoPackageRoute(p.commitment)
+	}
 	if prob := prepareCommon(c, &p.pubPrep); prob != nil {
 		return prob
 	}
@@ -234,6 +248,9 @@ func prepareIdentityCut(c *Ctx) *Problem {
 		return prob
 	}
 	p := &identityPrep{identity: f["identity"], grant: f["grant"], lastGood: f["last-good"], reason: f["reason"]}
+	if prob := recflowCutFlags(c); prob != nil {
+		return prob
+	}
 	if prob := prepareCommon(c, &p.pubPrep); prob != nil {
 		return prob
 	}
@@ -303,14 +320,30 @@ func identityNewCmd(c *Ctx) (*Obj, int, error) {
 			"this store holds "+itoa(len(lv.Lines)+len(lv.Retained)+len(lv.Refused))+" line(s) of this key; an identity's inception is the first line of a dedicated root key, because the identity's lineage is that key's whole log",
 			"this key's log", "create a fresh root key with commons key new --out <file>, then run again", signer)
 	}
+	var idWarns []string
+	for _, w := range []string{v.idnewRootWarning(signer), v.idnewCommitmentWarning(p.commitment)} {
+		if w != "" {
+			idWarns = append(idWarns, w)
+		}
+	}
+	if prob := v.idnewCheckCommitment(p.commitment, signer); prob != nil {
+		return nil, 0, prob
+	}
 	afterHead()
-	sts, prob := signIdentity(&p.pubPrep, head{}, wire.Draft{Kind: "identity_inception", Body: objOf("profile", canon.String(wire.FixedRootProfile))}, nil, nil)
+	sts, prob := signIdentity(&p.pubPrep, head{}, wire.Draft{Kind: "identity_inception", Body: idnewInceptionBody(p.commitment)}, nil, nil)
 	if prob != nil {
 		return nil, 0, prob
 	}
-	out := newObj().set("identity", refV(sts[0].st.ID)).set("root", refV(signer)).set("profile", textV(wire.FixedRootProfile)).
-		set("custody", textV(rootCustody)).
+	out := newObj().set("identity", refV(sts[0].st.ID)).set("root", refV(signer)).set("profile", textV(idnewProfile(p.commitment))).
+		set("custody", textV(idnewCustody(p.commitment))).
 		set("next", textV("each worker key signs its first line (commons publish), sends you its key and that line's id; then: commons identity grant --identity "+sts[0].st.ID+" --delegate <key> --delegate-inception <id> --permissions <json>"))
+	if p.commitment != "" {
+		out.set("recovery_commitment", refV(p.commitment)).
+			set("check_recovery", textV("nothing here shows that you hold the key behind this commitment: check it now from the backup, not from memory, with commons recovery check --identity "+sts[0].st.ID+" (it signs and writes nothing), and again yearly"))
+	}
+	if len(idWarns) > 0 {
+		out.set("warnings", texts(idWarns...))
+	}
 	noteLock(out, wl)
 	return commitUnit(c, out, "publish", sts, nil, "", head{})
 }
@@ -327,10 +360,10 @@ func identityGrantCmd(c *Ctx) (*Obj, int, error) {
 	if prob := v.checkPrepared(c, signer); prob != nil {
 		return nil, 0, prob
 	}
-	if prob := v.rootOf(p.identity, signer); prob != nil {
+	warns, prob := v.recflowGrantRoot(p.identity, signer)
+	if prob != nil {
 		return nil, 0, prob
 	}
-	var warns []string
 	if d, ok := v.r.Statement(p.delegateInception); ok {
 		if d.St.Signer != p.delegate || d.St.Seq != 0 {
 			return nil, 0, identityRefused("delegate-inception-mismatch", "refused: --delegate-inception is not the delegate's seq-0 line",
@@ -373,7 +406,16 @@ func identityCutCmd(c *Ctx) (*Obj, int, error) {
 	if prob := v.checkPrepared(c, signer); prob != nil {
 		return nil, 0, prob
 	}
-	if prob := v.rootOf(p.identity, signer); prob != nil {
+	// a recoverable-root identity (or a cut under a handover): its roots and kept prefixes decide (recflow_cut.go)
+	sc, prob := v.recflowCutScope(c, p.identity, signer)
+	if prob != nil {
+		return nil, 0, prob
+	}
+	if sc != nil {
+		if prob := sc.grant(v, p.identity, p.grant, "option --grant"); prob != nil {
+			return nil, 0, prob
+		}
+	} else if prob := v.rootOf(p.identity, signer); prob != nil {
 		return nil, 0, prob
 	}
 	g, ok := v.r.Statement(p.grant)
@@ -382,7 +424,7 @@ func identityCutCmd(c *Ctx) (*Obj, int, error) {
 			"name a grant of this identity (commons show <id>)", p.grant)
 	}
 	gid, _ := g.St.Body.Get("identity")
-	if g.St.Signer != signer || gid != canon.String(p.identity) {
+	if sc == nil && (g.St.Signer != signer || gid != canon.String(p.identity)) {
 		return nil, 0, identityRefused("grant-not-of-identity", "refused: the grant is not this identity's",
 			"the grant is signed by "+g.St.Signer+" for another identity or root; a cut of it by this root has no effect", "option --grant",
 			"name a grant this identity's root signed", p.grant)
@@ -410,7 +452,7 @@ func identityCutCmd(c *Ctx) (*Obj, int, error) {
 		}
 		lastGood = canon.String(p.lastGood)
 	}
-	h, prob := v.nextLine(c, signer, "identity_cut")
+	h, prob := v.recflowCutHead(c, signer, p.identity)
 	if prob != nil {
 		return nil, 0, prob
 	}
@@ -427,7 +469,10 @@ func identityCutCmd(c *Ctx) (*Obj, int, error) {
 		out.set("last_good", refV(p.lastGood))
 	}
 	out.set("irreversible", textV("a cut cannot be undone: every reader that holds it reads the delegate's acts under this grant after last_good as counting toward nothing for the identity; a later grant to a new key does not restore them"))
-	if preparing(c) {
+	if sc != nil && sc.under {
+		out.set("under", textV("prepared under a handover: held without that handover this cut does nothing; give this package and its signature to the handover's --complete (--cut, --cut-signature), which appends both in one write")).
+			set("acts", textV("listed when the handover is completed with this cut"))
+	} else if preparing(c) {
 		out.set("acts", textV("listed at --complete: an unsigned cut is not evidence, so its effect is read once it is signed"))
 	} else {
 		out.set("acts", v.cutEffects(c, delegate, p.grant, sts[0].line))

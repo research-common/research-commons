@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -48,6 +49,17 @@ func HistoryFiles(root string) []string {
 // of a whole store tree (a directory, or an archive of one) skips them: the history is never transported.
 func IsHistoryPath(rel string) bool {
 	return rel == "journal/"+historyName || rel == "journal/"+historyRotated
+}
+
+// LocalDir is the top-level directory of a store's local records: files a command keeps for this store alone (the
+// recovery prepared for an identity and generation, signing-package note §5.4). Like the operation history they are
+// never transported.
+const LocalDir = "local"
+
+// IsLocalPath says whether a slash-separated path relative to a store root lies under LocalDir. A pull of a whole
+// store tree skips such a file, as it skips the history files.
+func IsLocalPath(rel string) bool {
+	return strings.HasPrefix(rel, LocalDir+"/") && len(rel) > len(LocalDir)+1
 }
 
 // historyDeclaration is the storage note §7 `history` value for a store opened with these options.

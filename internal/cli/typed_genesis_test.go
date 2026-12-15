@@ -126,7 +126,7 @@ func TestDraftMarkerOnRC1Refused(t *testing.T) {
 func foreignIdentity(t *testing.T, h *idHome, alg string) string {
 	t.Helper()
 	root := newIDHome(t, alg)
-	ident := string(root.ok("identity", "new").Members["identity"].(canon.String))
+	ident := string(root.ok("identity", "new", "--profile", "fixed-root-v1").Members["identity"].(canon.String))
 	h.pullFrom(root)
 	return ident
 }
