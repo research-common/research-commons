@@ -73,6 +73,9 @@ func init() {
 			"Held alone it changes no answer: the current root's handover carrying it completes the recovery (commons identity handover). " +
 			"Before anything is signed, it refuses (exit 1, nothing written) every recovery a reader would read as void: the key's commitment is not the one in force for the identity's current generation (a wrong derivation path, an earlier generation's key), the kept prefix holds a raw key event or a root line outside the vocabulary (RR-19, RR-25), the successor is or was a root (RR-26), the recovery key is or was a root or is the successor (RR-30), the successor is a key the identity has committed to as a recovery key, its own next one included (RR-31), the next commitment repeats a used one (RR-15). " +
 			"It also refuses, the same way, a next commitment to a key this store holds a line of (recovery-key-has-log): no reader voids that recovery, but a recovery key signs at seq 0, so the identity would be left with a recovery key that can never recover. With --complete the recovery key has signed already, so the same finding is a warning and the recovery is published. " +
+			"And it refuses a new root whose log this store holds any line of beside its identity_succession (successor-has-log, naming the lines): a reader scans the new root's whole log from the handover on, " +
+			"so an ordinary statement there, or a line whose earlier lines are not held, leaves the identity's acts unknown, and a key event denies them; a new root is a key made for the purpose that has signed its succession and nothing else. " +
+			"Lines that only claim the key and cannot be verified here are not counted. The check sees this store only. With --complete it is a warning, as above. " +
 			"It lists every line of the current root that would stop counting and, beside each grant, how many acts held here depend on it. " +
 			"A recovery key signs once: with --prepare the package is recorded in this store, and preparing again for the same identity and generation gives back the same package for the same inputs and refuses different ones (exit 1) until --discard-prepared; signing directly with a key file (--key; a device or a typed phrase signs the package, with commons key sign) while a package is recorded is held to the same rule: the recorded inputs go ahead, different ones are refused until --discard-prepared; once the recovery key's statement is held, nothing discards it and no other recovery is prepared. " +
 			"Before the recovery key signs it asks for confirmation that the new root and the next recovery key are backed up (--backed-up; refused, exit 2, when it cannot ask)." + extHelp})
@@ -197,7 +200,8 @@ func (v *view) recflowIdentity(ident string) (*rfChain, *rfGen, *Problem) {
 // line is signed, not at the first refusal.
 const successionDedicated = "from this line on this key signs only identity statements: this store's writers refuse an ordinary statement by it (authored, holds, retracts and the like), " +
 	"whether or not a recovery ever names it, because a recovery can name this line at any later time and one ordinary statement in the new root's log stops the identity's delegates' acts from counting. " +
-	"For ordinary statements use another key"
+	"For ordinary statements use another key. Until a handover makes this key the identity's root, sign nothing else with it at all: " +
+	"identity recover refuses a new root whose log holds any line beside this one (successor-has-log)"
 
 func identitySuccessionCmd(c *Ctx) (*Obj, int, error) {
 	p := c.Prep.(*recflowPrep)
@@ -369,6 +373,26 @@ func identityRecoverCmd(c *Ctx) (*Obj, int, error) {
 		return nil, 0, identityRefused("recovery-void", "refused: every reader reads this recovery as void", vd.why, "this recovery",
 			"change the recovery's inputs (recoverable-root note §7.3: which last good line to name)", vd.peer)
 	}
+	// The new root must be a key with nothing in its log but its succession (recoverable-root note §4: "R′ must be a
+	// fresh key"). A reader scans the root in force over its whole log from that line (rootScans), so a line already
+	// there is judged from the handover on: an ordinary statement or one whose ancestry is not held leaves the
+	// identity's acts unknown, a key event or a line the key's log refuses denies them, and only a further recovery repairs it. No reader voids the
+	// recovery for this, so it is asked here, before the recovery key's one signature. With --complete the key has
+	// signed already: a warning, for the reason given at the next-key check above.
+	var succWarn string
+	if !p.close && recflowSuccessorCheck {
+		if extra := v.recflowSuccessorLines(p.successor, vd.eff.successor); len(extra) > 0 {
+			if x := extOf(c); x == nil || x.key.env == nil {
+				return nil, 0, identityRefused("successor-has-log", "refused: the new root's log holds lines beside its succession",
+					"this store holds "+recflowLineList(extra)+" by "+p.successor+" beside its identity_succession "+vd.eff.successor+
+						". From the handover on a reader scans the new root's whole log from its succession: an ordinary statement there, or a line whose earlier lines are not held, leaves the identity's acts unknown, "+
+						"and a key event, or a line the key's log refuses, denies them. The recovery would complete all the same and spend the recovery key's one signature on it",
+					"option --successor", "make a key for this purpose (commons key new), have it sign its succession and nothing else (commons identity succession --identity "+p.identity+"), and name it as --successor", extra[0])
+			}
+			succWarn = recflowSuccessorWarning(p.successor, vd.eff.successor, extra) +
+				" The recovery key has signed, and it signs once, so this recovery is completed all the same"
+		}
+	}
 	if prob := v.checkPrepared(c, signer); prob != nil {
 		return nil, 0, prob
 	}
@@ -381,6 +405,9 @@ func identityRecoverCmd(c *Ctx) (*Obj, int, error) {
 	}
 	if nextWarn != "" {
 		warns = append(warns, nextWarn)
+	}
+	if succWarn != "" {
+		warns = append(warns, succWarn)
 	}
 	gen := len(ch.gens) - 1
 	x := extOf(c)
@@ -462,6 +489,51 @@ func identityRecoverCmd(c *Ctx) (*Obj, int, error) {
 		}
 	}
 	return res, code, rerr
+}
+
+// recflowSuccessorCheck is off only in the test that shows what the refusal prevents (the mutation check).
+var recflowSuccessorCheck = true
+
+// recflowSuccessorLines returns the ids of the lines this store holds by successor beside its succession succID,
+// sorted: placed lines (a line vouched for by a verified line of the key among them) and lines its log refuses. These
+// are the authenticated lines a reader's root scan reads. A line that only claims the key and cannot be verified here
+// (retained) is not counted: no reader scans it, and anyone could deliver one to block a recovery.
+func (v *view) recflowSuccessorLines(successor, succID string) []string {
+	lv := v.logs.Log(successor).View()
+	var out []string
+	for _, l := range lv.Lines {
+		if l.St.ID != succID {
+			out = append(out, l.St.ID)
+		}
+	}
+	for _, r := range lv.Refused {
+		if r.St.ID != succID {
+			out = append(out, r.St.ID)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// recflowLineList names up to three line ids and counts the rest.
+func recflowLineList(ids []string) string {
+	if len(ids) == 1 {
+		return "the line " + ids[0]
+	}
+	if len(ids) <= 3 {
+		return "the lines " + strings.Join(ids, ", ")
+	}
+	return "the lines " + strings.Join(ids[:3], ", ") + " and " + itoa(len(ids)-3) + " more"
+}
+
+// recflowSuccessorWarning is what identity recover --complete and identity handover say when the new root's log holds
+// lines beside its succession: by then the recovery key has signed, so it is said and not refused. It names the
+// lines, what a reader does with them, where to look, and the way back.
+func recflowSuccessorWarning(successor, succID string, extra []string) string {
+	return "the new root " + successor + " has " + recflowLineList(extra) + " in this store beside its identity_succession " + succID +
+		": from the handover on a reader scans the new root's whole log, so an ordinary statement there, or a line whose earlier lines are not held, leaves the identity's acts unknown, and a key event, or a line the key's log refuses, denies them. " +
+		"After the handover, commons show <identity> says what the identity reads; if its acts no longer count, what restores it is a further recovery, replacing this root, whose last good line is before the line " +
+		"(--last-good none when the line follows the succession directly), which uses the next recovery key."
 }
 
 // recflowCheckNext refuses a next commitment that matches a key this store holds a line of: the identity's root or
@@ -754,6 +826,8 @@ func init() {
 			"Once it is held, every reader reads the identity at its next generation: the successor administers it, the current root's lines after last_good stop counting (or, for a recovery that closes it, the identity is closed). " +
 			"The carried recovery is checked as every reader checks it before anything is signed (its commitment against the one in force, its signature, its identity, its successor, the kept prefix): one a reader would read as void is refused (exit 1). " +
 			"The handover is prepared at the root's tip (or --prev). Its --complete appends it where it was prepared even when the root's log moved since (a thief extending the root's log cannot block a recovery): the line is then a fork of the root's log and the output says so. " +
+			"When this store holds a line by the new root beside its identity_succession, the output warns and names it (warnings): identity recover refuses such a new root before the recovery key signs, " +
+			"but here the recovery is signed and cannot be signed again, so the handover is appended and the warning says what a reader will read and the way back (a further recovery). " +
 			"When another complete handover of this root with a different effect is held, it is refused (exit 1, naming it) unless --retire-on-rival: two different recoveries of one root retire the identity for good. A held handover every reader reads as void is reported and is no rival. " +
 			"Keep-and-cut: with --cut <package> --cut-signature <file> (repeated, in the order prepared) the new root's cuts prepared under this handover are checked again against the identity as the handover makes it and appended with it in one write; a failure of any part appends nothing, the handover included." + extHelp})
 }
@@ -865,6 +939,16 @@ func identityHandoverCmd(c *Ctx) (*Obj, int, error) {
 		out.set("successor", refV(succ.Signer)).set("successor_inception", refV(vd.eff.successor))
 	}
 	out.set("stop_counting", v.recflowStopListing(p.identity, recflowStopCounting(h, cur.root, keep)))
+	if vd.eff.successor != "" && cur.handover == "" {
+		// Only while no handover of this root is followed yet: once one is, the successor is the root in force and
+		// its later lines (grants, cuts) are its work, so a handover run again says nothing about them. Asked before
+		// this handover and its cuts are appended: the cuts are the new root's lines, and wanted.
+		succ, _ := h.statement(vd.eff.successor)
+		if extra := v.recflowSuccessorLines(succ.Signer, vd.eff.successor); len(extra) > 0 {
+			out.set("warnings", texts(recflowSuccessorWarning(succ.Signer, vd.eff.successor, extra)+
+				" The recovery is signed and cannot be signed again with another new root, so the handover is appended all the same"))
+		}
+	}
 	if len(voids) > 0 {
 		out.set("void_handovers", voids)
 	}

@@ -178,6 +178,16 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
   identity's id never changes and that this is the reading of the statements held. An identity no recovery has
   touched, and a fixed-root identity, print neither, so their output is unchanged (C-core-235).
 
+- `identity recover` refuses a new root whose log holds any line beside its `identity_succession`
+  (`successor-has-log`, exit 1, the lines named; `docs/DESIGN-notes-recoverable-root-identity.md` §7.3), before the
+  recovery key signs: with a key file, with `--prepare` and in a dry run. A reader scans the new root's whole log from
+  the handover on, so a line already there (an ordinary statement that arrived by pull, a revocation, a line with a
+  gap below it) left the identity's acts unknown or denied after a recovery that completed with exit 0 and spent the
+  recovery key. Any line is refused, a harmless one too: a new root is a key that has signed its succession and
+  nothing else, and `identity succession` now says so. A line that only claims the key and cannot be verified is not
+  counted, so no one can block a recovery by delivering one. With `--complete`, and in `identity handover`, the same
+  finding is a warning that names the lines and the way back. The check sees this store only (C-core-236).
+
 - Reading a phrase at the terminal (`recovery check`, `recovery new`, `recovery commitment`, `key sign --phrase`):
   the signal handler is installed before echo is turned off, so an interrupt in that window no longer leaves the
   terminal without echo; SIGQUIT restores the terminal as SIGINT, SIGTERM and SIGHUP do; and a stop from the

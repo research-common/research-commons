@@ -452,6 +452,23 @@ holder runs step 1 personally, on a machine they trust, and hands only the commi
     recovery key, the next one included (RR-31), or whose next commitment repeats a used one (RR-15).
   - It refuses as well a next commitment to a key the store holds a line of (§7.2). No reader voids that
     recovery; it would complete and leave the identity with a recovery key that can never recover.
+  - It refuses a new root whose log holds any line beside its `identity_succession`
+    (`successor-has-log`, exit 1, the lines named), before the recovery key signs: with a key file, with
+    `--prepare` and in a dry run. §4 asks for a fresh key, and this is where the tool holds to it. A reader
+    scans the new root's whole log from the handover on, so a line already there is judged then: an
+    ordinary statement, or a line whose earlier lines are not held, leaves the identity's acts unknown; a
+    key event, or a line the key's log refuses, denies them. No reader voids the recovery for it, so it
+    would complete and spend the recovery key's one signature, and only a further recovery would repair
+    it. The rule is "any line" and not "any harmful line": a `describes` by the new root changes no answer
+    and is refused too, because the tool cannot list every line a reader will mind and a new root has no
+    reason to have signed anything else. A line that only claims the key and cannot be verified is not
+    counted: no reader scans it, and anyone could deliver one to block a recovery.
+  - With `--complete`, and in `identity handover`, the same finding is a warning naming the lines: the
+    recovery key has signed, and it signs once. The warning says what a reader will read and the way
+    back, a further recovery replacing that root.
+  - The check sees this store only. A line of the new root that this store does not hold, or that arrives
+    after the handover, is not caught: `show <identity>` reports what the identity then reads (§7.4), and
+    the repair is the same further recovery.
   - Before anything is signed, the command lists every root line that would stop counting and, beside each
     grant, how many acts held in the store depend on it.
 - **After a recovery,** destroy the used recovery key and every backup of it (rule 5 and §3: the old pair
@@ -479,7 +496,8 @@ holder runs step 1 personally, on a machine they trust, and hands only the commi
   store is its `identity_succession`, from that line on and whether or not a recovery names the key yet
   (`root-ordinary-line`, exit 1, nothing signed, the identity named). `identity succession` says so when
   it signs the line (`dedicated`), and so does the review line of its signing package, so the holder learns
-  it then and not at the first refusal. The rule rests on the key's own
+  it then and not at the first refusal. It also says to sign nothing else with the key until the handover:
+  `identity recover` refuses a new root whose log holds any other line (§7.3). The rule rests on the key's own
   first line, so no one else can bar a key this way; a key that signed a succession no recovery ever
   adopts stays barred in that store, because a recovery can name a held succession at any later time
   without a new signature by that key. A new root should be a fresh key in any case (§7.2). `hub check`
