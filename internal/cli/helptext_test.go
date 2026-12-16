@@ -149,8 +149,8 @@ func TestHelpUsageAndPlaceholders(t *testing.T) {
 	if !strings.Contains(pub, "  --key <file>") || !strings.Contains(pub, "  --dry-run ") {
 		t.Error("publish: options lack placeholders")
 	}
-	ver := helpText(t, "100", "help", "verify")
-	if !strings.Contains(ver, "commons verify [--rerun] [--exec-policy <file>] [--policy <file>] <digest|id> [--json]") {
+	ver := helpText(t, "120", "help", "verify")
+	if !strings.Contains(ver, "commons verify [--local-files] [--rerun] [--exec-policy <file>] [--policy <file>] <digest|id>… [--json]") {
 		t.Errorf("verify: usage line not whole:\n%s", ver)
 	}
 	// the options of a long usage line are all still named in the listing

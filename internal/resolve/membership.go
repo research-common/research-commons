@@ -57,6 +57,40 @@ func Selection(body *canon.Object) string {
 	return "undeclared"
 }
 
+// EditionOutcomes applies one authorized edition's own rules to its complete member set,
+// once for the whole display. This is a reading under the evidence held now, not a
+// reconstruction of the store at publication time. Membership still answers about current.
+func (r *Resolver) EditionOutcomes(e *Edition) map[string]Outcome {
+	if e == nil || e.State != Authorized || len(e.Members) == 0 {
+		return nil
+	}
+	out := make(map[string]Outcome, len(e.Members))
+	rules := r.loadRules(e.Body)
+	// With no rules even a member whose record is not held is endorsed. Do not
+	// resolve an authorship record for every digest just to discover there is no rule.
+	if len(rules) == 0 {
+		for _, entry := range e.Members {
+			m := entry.(*canon.Object)
+			for _, by := range []string{"content", "statement", "resource"} {
+				if k := str(m, by); k != "" {
+					out[k] = RuleOK
+					break
+				}
+			}
+		}
+		return out
+	}
+	form := r.editionMembers(e)
+	per := map[string][]Eval{}
+	for _, ev := range r.evalRules(rules, form) {
+		per[ev.Member] = append(per[ev.Member], ev)
+	}
+	for _, m := range form {
+		out[m.Key] = aggregate(per[m.Key])
+	}
+	return out
+}
+
 // Membership resolves key's membership in resource id. key is what an edition entry names: a content digest,
 // a statement id, or a resource id.
 func (r *Resolver) Membership(id, key string) (*Membership, bool) {
