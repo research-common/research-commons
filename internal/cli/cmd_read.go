@@ -16,17 +16,17 @@ import (
 // replay every open performs (storage note §3.4).
 
 func init() {
-	ref := []Arg{{Name: "digest|id", Shape: ShapeRef}}
+	ref := []Arg{{Name: "digest|id", Shape: ShapeRef, Variadic: true}}
 	// show and explain also take a key: its bare-key status beside each grant naming it (identity profile §4.1)
 	refKey := []Arg{{Name: "digest|id", Shape: ShapeRefOrKey}}
 	Register(&Command{Name: "show", Examples: []string{"commons show --store store <digest>"}, Summary: "show a blob (authorship, grade, every disclosure), a statement, a resource, or a key", Args: refKey, Store: true, ReaderPolicy: true,
-		Help: "A digest shows the blob: authorship and every claimant, labels, whether the bytes are held here, the grade with the full disclosure set beside it, derivation groups, and every other statement about it. An id shows the statement. A resource's id is its genesis statement's id: show prints the genesis and the resource view beside it (controllers and rule, the current edition and the chain behind it by hash, every edition with its approvals, any FORK, the current edition's members and the receiver's check of a completeness claim). An edition id, or the statement id of one of its approvals, shows the resource pinned at that edition. An observation's statement shows its corroboration status. A statement on a fork of its signer's log shows the fork (FORK with its tips, or merged with the clearing line); it never changes whether the statement counts. An identity statement shows its actor (identity, grant, eligible / denied / unknown, the reasons) with freshness not_established: relative to held evidence; no claim that no cut exists. A key (ed25519:<64 hex> or 0x<40 hex>) shows its two axes side by side: bare_key, its own rotate_key and revoke_key and what each leaves counting, and grants, every grant naming the key by id with its state (open, cut at last_good, cut null, unknown, denied); a key's own key event closes no grant. An identity's inception, and its root key, list under ordinary_root_lines every held line of the root outside the closed root vocabulary (inception, grants, cuts, describes, anchors, key events): each such line leaves every act of the identity unknown.",
+		Help: "A digest shows the blob: authorship and every claimant, labels, whether the bytes are held here, the grade with the full disclosure set beside it, derivation groups, and every other statement about it. An id shows the statement. A resource's id is its genesis statement's id: show prints the genesis and the resource view beside it (controllers and rule, the current edition and the chain behind it by hash, every edition with its approvals, any FORK, the current edition's members and the receiver's check of a completeness claim). An edition id, or the statement id of one of its approvals, shows both the current membership and, under pinned_edition.membership, the authorized pin's own members and rules evaluated on the evidence held now. An observation's statement shows its corroboration status. A statement on a fork of its signer's log shows the fork (FORK with its tips, or merged with the clearing line); it never changes whether the statement counts. An identity statement shows its actor (identity, grant, eligible / denied / unknown, the reasons) with freshness not_established: relative to held evidence; no claim that no cut exists. A key (ed25519:<64 hex> or 0x<40 hex>) shows its two axes side by side: bare_key, its own rotate_key and revoke_key and what each leaves counting, and grants, every grant naming the key by id with its state (open, cut at last_good, cut null, unknown, denied); a key's own key event closes no grant. An identity's inception, and its root key, list under ordinary_root_lines every held line of the root outside the closed root vocabulary (inception, grants, cuts, describes, anchors, key events): each such line leaves every act of the identity unknown.",
 		Run:  showCmd})
-	Register(&Command{Name: "verify", Examples: []string{"commons verify --store store <digest>"}, Summary: "check a blob or a statement from the statements held; exit per the exit table", Args: ref, Store: true, ReaderPolicy: true,
+	Register(&Command{Name: "verify", Examples: []string{"commons verify --store store <digest>"}, Summary: "check one or more references from the statements held; exit per the exit table", Args: ref, Store: true, ReaderPolicy: true,
 		Flags:   rerunFlags,
 		Prepare: prepareRerun,
 		Before:  rerunBefore,
-		Help:    "Statement-only by default: verify reads the statements this store holds and runs nothing. With --rerun (a blob only) and --exec-policy <file>, the reader re-runs the derivation under its own execution policy and the re-run's token replaces the derivation cause; without a policy the re-run is unchecked and nothing runs. Under a protocol workflow, a re-run with different bytes is judged by the workflow's declared comparator, itself a workflow the policy must admit (its author or its hash); a comparator that cannot run leaves the re-run unchecked, with the reason. Without --rerun no comparator runs, so different outputs under a protocol workflow read unchecked and no view shows T1. Exit 0 checked and passed, 1 a completed comparison disagreed, 3 could not check, 4 nothing to re-run, 5 environment mismatch.",
+		Help:    "Statement-only by default: verify reads the statements this store holds and runs nothing. Give up to 32 targets for ordered results from one reader view (no --rerun or --local-files in a batch); the lowest nonzero exit wins. Local bytes are read on demand, not frozen. With --rerun (a blob only) and --exec-policy <file>, the reader re-runs the derivation under its own execution policy and the re-run's token replaces the derivation cause; without a policy the re-run is unchecked and nothing runs. Under a protocol workflow, a re-run with different bytes is judged by the workflow's declared comparator, itself a workflow the policy must admit (its author or its hash); a comparator that cannot run leaves the re-run unchecked, with the reason. Without --rerun no comparator runs, so different outputs under a protocol workflow read unchecked and no view shows T1. Exit 0 checked and passed, 1 a completed comparison disagreed, 3 could not check, 4 nothing to re-run, 5 environment mismatch.",
 		Run:     verifyCmd})
 	Register(&Command{Name: "explain", Examples: []string{"commons explain --store store <digest>"}, Summary: "the statements, policy, evaluator and time context behind every token shown", Args: refKey, Store: true, ReaderPolicy: true,
 		Flags:   []Flag{sinceFlag},
@@ -99,10 +99,7 @@ func (v *view) showRef(ref string, full bool) *Obj {
 		// an edition id: no statement, so the statement core's "no statement held" is not printed
 		o = newObj()
 	}
-	if rr.edition != nil {
-		o.set("pinned_edition", v.editionObj(rr.edition, full))
-	}
-	o.set("resource_view", v.resourceObj(rr.res, full))
+	v.addResourceView(o, rr, full)
 	if t, ok := v.taskOf(rr.res); ok {
 		o.set("task", v.taskObj(t, full))
 	}
@@ -360,6 +357,26 @@ func verifyCmd(c *Ctx) (*Obj, int, error) {
 		}
 		return v.scoped(o), code, nil
 	}
+	if targets := c.Many["digest|id"]; len(targets) > 1 {
+		results := listV{}
+		code := ExitOK
+		for _, target := range targets {
+			answer, rc := v.verifyOne(target, false)
+			results = append(results, newObj().set("target", refV(target)).set("result", answer))
+			// A completed disagreement (1) takes priority over an incomplete check (3), then an unpinned input (4).
+			if rc != ExitOK && (code == ExitOK || rc < code) {
+				code = rc
+			}
+		}
+		return newObj().set("results", results).set("exit", intV(code)).set("exit_name", textV(ExitName(code))), code, nil
+	}
+	_, local := c.Flag("local-files")
+	o, code := v.verifyOne(ref, local)
+	return o, code, nil
+}
+
+// verifyOne is the statement-only path for both a single target and each batch row.
+func (v *view) verifyOne(ref string, local bool) (*Obj, int) {
 	if isDigest(ref) {
 		a := v.r.Artifact(ref)
 		code, causes := v.verifyArtifact(ref)
@@ -368,7 +385,7 @@ func verifyCmd(c *Ctx) (*Obj, int, error) {
 			o.set("claimants", v.claimants(a))
 		}
 		o.set("causes", causes).set("exit", intV(int64(code))).set("exit_name", textV(ExitName(code)))
-		return v.scoped(o), code, nil
+		return v.scoped(o), code
 	}
 	o, st := v.statementCore(ref)
 	code := ExitOK
@@ -402,9 +419,15 @@ func verifyCmd(c *Ctx) (*Obj, int, error) {
 			o, code = newObj(), ExitOK // an edition id names no statement: the edition is what is verified
 		}
 		code = v.verifyResource(o, rr, code)
+		if local {
+			o.set("local_files", v.localFiles(rr))
+		}
+	}
+	if local && o.get("local_files") == nil {
+		o.set("local_files", noLocalSelection())
 	}
 	o.set("exit", intV(int64(code))).set("exit_name", textV(ExitName(code)))
-	return v.scoped(o), code, nil
+	return v.scoped(o), code
 }
 
 // verifyResource is verify of a resource or of one pinned edition (claims-model note §8, §13), after the
@@ -416,7 +439,6 @@ func verifyCmd(c *Ctx) (*Obj, int, error) {
 func (v *view) verifyResource(o *Obj, rr resourceRef, code int) int {
 	causes := listV{}
 	if rr.edition != nil {
-		o.set("pinned_edition", v.editionObj(rr.edition, false))
 		if rr.edition.State != resolve.Authorized {
 			causes = append(causes, newObj().set("about", textV("edition")).set("state", tokV(tok(string(rr.edition.State)))))
 		}
@@ -429,7 +451,7 @@ func (v *view) verifyResource(o *Obj, rr resourceRef, code int) int {
 			causes = append(causes, newObj().set("about", textV("edition")).set("state", tokV(tok("contested"))))
 		}
 	}
-	o.set("resource_view", v.resourceObj(rr.res, false))
+	v.addResourceView(o, rr, false)
 	if t, ok := v.taskOf(rr.res); ok {
 		// a task (task-contracts note §5.7): readiness unknown or unchecked, or a decision conflict, is exit 3;
 		// ready, not ready and settled by review are completed checks (not ready says "not yet", never exit 1)

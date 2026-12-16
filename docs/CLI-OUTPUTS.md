@@ -13,6 +13,14 @@ Stability: the `--json` output is not part of the format freeze. It carries no `
 
 Signed fields beside the disclosures: `show`, `list`, `verify` and `explain` of a blob add a `declared_fields` member (an object, empty when nothing is declared) with the signed `authored` fields that are not disclosures: `type`, `description`, `attribution`, `comparator`, `supersedes` and `extends`. Each present field has a `state` token, the default `value` and its `signers`, and `rivals` (signer, statement and value of a claimant outside the default unit); a field with no default has `values` instead, every signed value with its signer and statement. The text output prints the block and, on the licence's lines, the attribution. `supersedes` and `extends` describe the statement's own blob only; the blob they name is not marked superseded. Members were only added.
 
+## Edition and batch reads
+
+An authorized edition or approval ID adds `pinned_edition.membership` to `show`, `explain` and `verify`. `resource_view.membership` still means current. Each applies that edition's own rules to the evidence held now.
+
+`verify --local-files ID` adds `local_files` without changing the verification exit. Check `checked` and `all_listed_content_present` separately. The report covers only direct content entries.
+
+With 2–32 references, `verify` returns ordered `results` rows (`target`, `result`) with single-target exits and causes, plus `exit` and `exit_name` for the batch. All rows share one loaded statement view. The lowest nonzero exit wins; all zero yields zero. See [Reading an edition](READING-AN-EDITION.md) for scope and examples.
+
 ## Exit codes
 
 | exit | name | meaning |

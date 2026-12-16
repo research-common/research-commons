@@ -91,6 +91,7 @@ type Rerunner interface {
 }
 
 var rerunFlags = []Flag{
+	{Name: "local-files", Help: "for one resource, edition or approval, re-hash distinct listed content digests locally; no fetch, no traversal, no change to the verification exit"},
 	{Name: "rerun", Help: "re-run the blob's derivation under --exec-policy and compare it with the pin (a blob only); never the default"},
 	{Name: "exec-policy", Value: "file", Help: "the reader's execution policy file (format " + ExecPolicyFormat + ", provisional); only applies alongside --rerun"},
 }
@@ -98,6 +99,9 @@ var rerunFlags = []Flag{
 // rerunBefore repeats prepareRerun's blob-only check once a display alias has been resolved: an alias that
 // named a statement is the same malformed --rerun as a statement id given in full.
 func rerunBefore(c *Ctx) *Problem {
+	if _, local := c.Flag("local-files"); local && isDigest(c.Args["digest|id"]) {
+		return usage("malformed-argument", "--local-files needs a resource, edition or approval id", "a blob has no edition members; nothing was done", "argument digest|id", "give an id, or omit --local-files", "")
+	}
 	if _, rerun := c.Flag("rerun"); rerun && isID(c.Args["digest|id"]) {
 		return usage("malformed-argument", "--rerun applies to a blob", "the alias names a statement, and a statement names no derivation to re-run; nothing was done",
 			"argument digest|id", "give the blob's digest", c.Args["digest|id"])
@@ -110,6 +114,11 @@ func rerunBefore(c *Ctx) *Problem {
 func prepareRerun(c *Ctx) *Problem {
 	_, rerun := c.Flag("rerun")
 	path, hasPol := c.Flag("exec-policy")
+	_, local := c.Flag("local-files")
+	n := len(c.Many["digest|id"])
+	if n > 32 || n > 1 && (rerun || local) || local && rerun {
+		return usage("malformed-argument", "unsupported verification request", "verify accepts up to 32 targets; --local-files and --rerun each require a single target and cannot be combined; nothing was done", "invocation", "check one target with one option, or use a statement-only batch", "")
+	}
 	if hasPol && !rerun {
 		return usage("malformed-argument", "--exec-policy only applies alongside --rerun",
 			"verify is statement-only without --rerun and reads no execution policy; nothing was done", "option --exec-policy",
