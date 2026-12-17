@@ -30,5 +30,12 @@ Options:
                         nothing is read implicitly; format:
                         docs/READER-POLICY.md)
 
+Arguments:
+  <digest|id>  a content digest: sha256: followed by 64 lowercase hex (a file's
+               sha256 checksum with that prefix); or a statement id: 64
+               lowercase hex, no prefix; or a display alias of either: its first
+               12 hex, bare (a digest's alias may also be written sha256: plus
+               those 12)
+
 Examples:
   commons verify --store store <digest>

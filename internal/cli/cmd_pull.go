@@ -47,6 +47,37 @@ import (
 // only where the refusal is the reader's own policy; there is no blanket force (C-core-121a). The journal
 // record names every override that admitted something.
 
+// enclosedStoreNote is the one cause of a package refused whole as "not a store tree" when the store is there, one
+// directory down: every path starts with the same directory and the marker sits just under it. That is the shape
+// of an archive a forge makes of a tag or a branch (GitHub's "Source code" downloads), and of a tar made of the
+// directory and not of its contents. It changes no verdict: the package is refused as before, and the note says
+// where the root is. The directory's name is the packager's, so it is printed as peer text.
+func enclosedStoreNote(rep *gate.Report) *Obj {
+	if len(rep.Results) == 0 {
+		return nil
+	}
+	top := ""
+	marker := false
+	for i := range rep.Results {
+		r := &rep.Results[i]
+		if r.Verdict != gate.Refused || r.Refusal == nil || r.Refusal.Reason != gate.NotAStore {
+			return nil
+		}
+		dir, rest, ok := strings.Cut(r.Path, "/")
+		if !ok || (top != "" && dir != top) {
+			return nil
+		}
+		top = dir
+		marker = marker || rest == "rc-store"
+	}
+	if !marker {
+		return nil
+	}
+	return newObj().set("enclosing_directory", peerV(top)).
+		set("cause", textV("every path in the package is inside one directory, and the rc-store marker is in that directory: a store tree has the marker at the package's root")).
+		set("next", textV("pull the directory itself (extract the archive and name that directory), or make the archive from inside the store so the marker is at its root, e.g. git archive --format=tar.gz <tag> -- rc-store blobs statements"))
+}
+
 func init() {
 	Register(&Command{Name: "pull", Examples: []string{"commons pull --store store ./package"}, Summary: "admit a package (a store tree in a directory or a tar archive) into this store under this reader's policy",
 		Args: []Arg{{Name: "package", Shape: ShapeText}},
@@ -64,7 +95,7 @@ func init() {
 			{Name: "dry-run", Help: "judge the package and print the report; install nothing (no registry change; no fetch; no cache)"},
 		},
 		Store: true, ReaderPolicy: true, Before: pullBefore,
-		Help: "<package> is a directory holding a store tree, or a tar archive of one (.tar, or gzip-compressed .tar.gz; the format is read from the file's first bytes, not its name). An archive is never extracted: its members are judged by name and bytes exactly as a directory's files are, under the scan limits of status --limits; a symlink, hard link, device or other non-regular member, and any name that is absolute or carries `..`, is refused like the same entry in a directory. With --from-checkout (a hub checkout), the top-level .git is skipped as transport metadata and reported once; without it .git is refused. Exit 0 every object admitted (possibly labelled; nothing new is not an error), 1 at least one object refused (the admitted rest is still committed, and the output says so), 2 did not start (no such directory or file, a file that is not a tar archive, a malformed option, an unusable policy), 3 nothing refused and something undecided, an archive not read to its end within the scan limits (nothing judged), or the commit failed after work started. An ambiguous archive (one member name twice, bytes after its end) is refused whole: exit 1, nothing committed.",
+		Help: "<package> is a directory holding a store tree, or a tar archive of one (.tar, or gzip-compressed .tar.gz; the format is read from the file's first bytes, not its name). An archive is never extracted: its members are judged by name and bytes exactly as a directory's files are, under the scan limits of status --limits; a symlink, hard link, device or other non-regular member, and any name that is absolute or carries `..`, is refused like the same entry in a directory. With --from-checkout (a hub checkout), the top-level .git is skipped as transport metadata and reported once; without it .git is refused. Exit 0 every object admitted (possibly labelled; nothing new is not an error), 1 at least one object refused (the admitted rest is still committed, and the output says so), 2 did not start (no such directory or file, a file that is not a tar archive, a malformed option, an unusable policy), 3 nothing refused and something undecided, an archive not read to its end within the scan limits (nothing judged), or the commit failed after work started. An ambiguous archive (one member name twice, bytes after its end) is refused whole: exit 1, nothing committed. The store tree's root is the package's root: rc-store, blobs/ and statements/ are its top-level names. An archive a forge makes of a tag or a branch puts everything inside one directory, so it is refused whole (not a store tree) and the report's package note names that directory; extract it and pull the directory, or make the archive from inside the store: git archive --format=tar.gz <tag> -- rc-store blobs statements.",
 		Run:  pullCmd})
 }
 
@@ -291,6 +322,12 @@ func pullCmd(c *Ctx) (*Obj, int, error) {
 	}
 	dropUnchangedControlPlane(rep, pkg, c.Root)
 	o := gateReport(rep)
+	if note := enclosedStoreNote(rep); note != nil {
+		// the JSON keeps every row; the text prints the one cause and not the same refusal once per object
+		o.set("package_note", note)
+		o.setJSON("objects", o.get("objects"))
+		o.setHuman("objects_refused", textV(itoa(len(rep.Results))+" objects, each for the reason in package note (--json lists every one)"))
+	}
 	o.set("package", peerV(dir))
 	if format != "" {
 		o.set("package_format", textV(format))

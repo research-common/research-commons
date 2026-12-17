@@ -17,7 +17,7 @@ func init() {
 			{Name: "out", Value: "file", Help: "the key file to create; its directory must exist; an existing file is never overwritten"},
 			{Name: "alg", Value: "alg", Help: "ed25519 (default) or eip191-secp256k1", Check: checkAlg},
 		},
-		Help: "Writes the key as a small JSON file (format " + KeyFormat + ") holding the 32-byte Ed25519 seed or the secp256k1 scalar, mode 0600. The tool keeps no copy and uses no default location: name the file with --key or " + KeyEnv + " on every signing command. Back it up once, somewhere only you can read; never reuse a payment key as a Commons key (wire-format note §4.1). Seed-phrase derivation is not built.",
+		Help: "Writes the key as a small JSON file (format " + KeyFormat + ") holding the 32-byte Ed25519 seed or the secp256k1 scalar, mode 0600. The tool keeps no copy and uses no default location: name the file with --key or " + KeyEnv + " on every signing command. Back it up once, somewhere only you can read; never reuse a payment key as a Commons key (wire-format note §4.1). Seed-phrase derivation is not built. Keep the file outside any git checkout and outside the store: when --out is inside one, the key is written and a warning says so.",
 		Run:  keyNewCmd})
 	Register(&Command{Name: "key show", Summary: "print the signer and algorithm of a key file (never the key), or of a Ledger device's key",
 		Args:  []Arg{{Name: "file", Shape: ShapeText, Optional: true}},
@@ -71,10 +71,36 @@ func keyNewCmd(c *Ctx) (*Obj, int, error) {
 		return nil, 0, p
 	}
 	clear(b)
-	return newObj().set("signer", refV(signer)).set("alg", textV(alg)).set("file", peerV(out)).
+	o := newObj().set("signer", refV(signer)).set("alg", textV(alg)).set("file", peerV(out)).
 		set("mode", textV("0600")).set("format", textV(KeyFormat)).
-		set("recovery", textV(bareKeyRecovery)).
-		set("next", textV("back the file up once, somewhere only you can read; sign with --key <file> or "+KeyEnv+"=<file>")), ExitOK, nil
+		set("recovery", textV(bareKeyRecovery))
+	if w := keyFileInsideTree(out); w != "" {
+		o.set("warnings", texts(w))
+	}
+	return o.set("next", textV("back the file up once, somewhere only you can read; sign with --key <file> or "+KeyEnv+"=<file>")), ExitOK, nil
+}
+
+// keyFileInsideTree is the warning for a key file written inside a git checkout or a store: the two places a
+// later `git add` or a copy of the tree would carry it away from. It looks only at names (.git, rc-store) in the
+// file's directory and each parent, and reads nothing. The directory is taken where it really is, links followed,
+// so a path that reaches a checkout through a symlinked directory is seen as inside it. A warning, never a
+// refusal: the file is written, and where a key lives is the holder's call.
+func keyFileInsideTree(path string) string {
+	start := filepath.Dir(path)
+	if real, err := filepath.EvalSymlinks(start); err == nil {
+		start = real
+	}
+	for dir := start; ; dir = filepath.Dir(dir) {
+		for _, m := range []struct{ name, what string }{{".git", "a git checkout"}, {"rc-store", "a store"}} {
+			if _, err := os.Lstat(filepath.Join(dir, m.name)); err == nil {
+				return "the key file is inside " + m.what + ": a commit, a push or a copy of that tree could carry the key with it. " +
+					"Move the file out, or make sure the tree ignores it (a .gitignore line) before you add anything. The key was written; this warning changes nothing"
+			}
+		}
+		if filepath.Dir(dir) == dir {
+			return ""
+		}
+	}
 }
 
 func keyShowCmd(c *Ctx) (*Obj, int, error) {

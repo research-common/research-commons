@@ -163,8 +163,7 @@ func (r *IdentityReader) read(env *canon.Object, sigS string, verify bool) (*Sta
 	}
 	s.SignedString = PAE(PayloadType(s.Kind, major), canon.Encode(env))
 	if len(s.SignedString) > MaxSignedString {
-		return nil, &refusal.Refusal{Class: refusal.Operational, Reason: refusal.SizeLimit,
-			Detail: "size limit " + strconv.Itoa(MaxSignedString)}
+		return nil, refusal.Oversize("the signed string", len(s.SignedString), MaxSignedString)
 	}
 	s.ID = ID(s.SignedString)
 	switch s.Alg {

@@ -8,6 +8,7 @@ import (
 	"github.com/research-common/research-commons/internal/btctime"
 	"github.com/research-common/research-commons/internal/canon"
 	"github.com/research-common/research-commons/internal/resolve"
+	"github.com/research-common/research-commons/internal/store"
 	"github.com/research-common/research-commons/internal/wire"
 )
 
@@ -35,8 +36,8 @@ func init() {
 		Help: "Everything show prints, plus the statements behind it (hash, signer, status, log line, counted or not; the key events of their signers are among them), the policy digests (and the reader policy document), the evaluator and the time context. For a resource (its genesis id, an edition id, or an approval's id) it adds each edition's reasoning: the rule and predecessor it was evaluated under, and each approval counted or not. " +
 			"With --since <file>, an earlier explain --json of the same ref, it also prints what changed since then, each change with its cause: a statement added or removed (a key event named as one), a statement's status, log line or counted state, the hub, reader (each entry that differs) or time policy, the evaluator, or the time context; and whether the rest of the answer changed. Nothing is cached between runs: the file is the only memory. A file that is not an explain output of this ref is exit 2; otherwise the exit is explain's own.",
 		Run: explainCmd})
-	Register(&Command{Name: "list", Summary: "every blob a statement in this store names, and every resource, one line of tokens each", Store: true, ReaderPolicy: true,
-		Help: "One line per blob a held authored or holds statement names (authorship, grade, disclosures), then one line per resource this store holds a genesis for: its id (the genesis id), its current edition (or FORK and the tips), and how many controllers the current authority has. show <resource id> prints the full resource view. Each open FORK of a held key log adds a log_forks row (key, seq, tips).",
+	Register(&Command{Name: "list", Summary: "every blob a statement in this store names, with its authorship, grade and disclosures, and every resource", Store: true, ReaderPolicy: true,
+		Help: "One entry per blob a held authored or holds statement names: its digest, authorship, grade and whether the bytes are held, with every disclosure beside it (several lines each in the text form). count is the number of those blobs; resources are not counted in it. Then one row per resource this store holds a genesis for: its id (the genesis id), its current edition (or FORK and the tips), and how many controllers the current authority has. show <resource id> prints the full resource view. Each open FORK of a held key log adds a log_forks row (key, seq, tips). To find a blob by a field, read --json: each entry of blobs has digest and declared_fields.",
 		Run:  listCmd})
 }
 
@@ -136,7 +137,12 @@ func (v *view) statementCore(id string) (*Obj, *wire.Statement) {
 				set("status", tokV(tok(string(st.Status)))).set("line", tokV(tok("retained"))).
 				set("counted", tokV(tok("not counted"))), st
 		}
-		return newObj().set("statement", refV(id)).set("status", tokV(tok("no statement held"))), nil
+		o := newObj().set("statement", refV(id)).set("status", tokV(tok("no statement held")))
+		if v.st != nil && v.st.HasBlob(store.Digest("sha256:"+id)) {
+			// 64 bare hex is a statement id; the same hex is the checksum of a blob held here (shasum's output)
+			o.set("note", textV("no statement has this id, but a blob held here has this sha256: a content digest is written sha256:"+id))
+		}
+		return o, nil
 	}
 	st := p.St
 	o := newObj().set("statement", refV(id)).set("kind", peerV(st.Kind)).set("signer", refV(st.Signer)).

@@ -262,10 +262,7 @@ func fetchCmd(c *Ctx) (*Obj, int, error) {
 			row.set("via_statement", refV(t.via))
 		}
 		if t.missing != "" {
-			row.set("state", tokV(tok(fsNoStatement)))
-			if t.missing != "no statement held" {
-				row.set("note", textV("the statement is held and names no blob"))
-			}
+			noBlobRow(row, t)
 			unobtained++
 			rows = append(rows, row)
 			continue
@@ -430,6 +427,17 @@ func planRows(av store.Availability, cfg FetchConfig, max int64, dial bool) list
 	return l
 }
 
+// noBlobRow fills the row of a target fetch has no blob for, the same in a fetch and in its preview. The state
+// token is the same for a statement that is not held and for a held one that names no single blob (an edition, a
+// describes): the note tells them apart.
+func noBlobRow(row *Obj, t fetchTarget) *Obj {
+	row.set("state", tokV(tok(fsNoStatement)))
+	if t.missing != "no statement held" {
+		row.set("note", textV("the statement is held and names no blob: it has no single content digest to fetch (for an edition, fetch its members by digest)"))
+	}
+	return row
+}
+
 func fetchPlan(c *Ctx, targets []fetchTarget, cfg FetchConfig, max int64) (*Obj, int, error) {
 	rows := listV{}
 	for _, t := range targets {
@@ -441,7 +449,7 @@ func fetchPlan(c *Ctx, targets []fetchTarget, cfg FetchConfig, max int64) (*Obj,
 			row.set("via_statement", refV(t.via))
 		}
 		if t.missing != "" {
-			rows = append(rows, row.set("state", tokV(tok(fsNoStatement))))
+			rows = append(rows, noBlobRow(row, t))
 			continue
 		}
 		av, err := c.Store.Availability(store.Digest(t.blob))

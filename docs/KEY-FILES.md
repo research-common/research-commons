@@ -47,6 +47,18 @@ strict rules: no duplicate members, UTF-8 only. A trailing newline is optional.
   file with `--key <file>` or the `COMMONS_KEY` environment variable on every signing command; `--key` wins
   when both are given. With neither, the command exits 2 and tells you to run `commons key new --out <file>`.
 - The tool never generates a key implicitly. First-run setup is `commons init`, then `commons key new`.
+- **Keep the file outside any git checkout and outside the store.** A key file inside a hub checkout is one
+  `git add .` away from being published. `key new` writes wherever `--out` says and never refuses, but it
+  prints a warning when that place is inside a git checkout (a `.git` entry in the directory or a parent) or
+  inside a store (an `rc-store` marker). If you keep keys beside a checkout anyway, add `*.key` to its
+  `.gitignore` first.
+- What catches a key file that does get into a hub checkout: `hub check` refuses any file outside the store's
+  data paths, so a stray `me.key` in a pull request is refused as `outside the data surface`. It does **not**
+  catch a key file published as content (`publish --content me.key`): that is a blob like any other.
+- The tool has a secret-shape scanner (`KeyScan` in `internal/store`), and its default patterns flag a key file
+  of either algorithm by the shape of its secret member: `"seed"` or `"scalar"` with a value of 64 hex
+  characters. **No command runs that scanner yet**, so it protects nothing today; the patterns are kept right
+  for when one does. A finding names the rule and the file, never the value.
 
 ## Backup and reuse
 

@@ -13,32 +13,36 @@ and content under 64 bytes it warns that short content may be enumerable against
 its hash (a heuristic; include a nonce) and proceeds; the warning is not
 recorded.
 
---dry-run signs nothing; with the same --ts its id is the id a real run signs
-only while your log has not moved, because the id commits to your log's prev and
-seq. A rotate_key draft is signed as written: none of `commons rotate`'s checks
-run (successor, key events already held, merged tips), so the way out after a
-compromise stays open; it warns and proceeds. With --as <identity> --grant <id>
-the statement acts for a fixed-root identity (rc/2, the actor in the signed
-envelope): it is refused, nothing signed, unless the identity evaluator over the
-statements this store holds plus this line reads the act eligible (exit 2 when
-it is denied, naming why; exit 3 when it cannot decide, e.g. the grant or the
-identity is not held).
+--dry-run writes nothing and publishes nothing. With a key file it signs in
+memory, so the statement printed is the one a real run would write, and discards
+the signature; with the same --ts its id is the id a real run signs only while
+your log has not moved, because the id commits to your log's prev and seq. A
+rotate_key draft is signed as written: none of `commons rotate`'s checks run
+(successor, key events already held, merged tips), so the way out after a
+compromise stays open; it warns and proceeds.
 
-A collection's genesis (a draft) may name typed controllers ({key: K} and/or
-{identity: I}): it is then signed rc/2 (body marker {}, no actor) from a bare
-key, and refused with nothing signed unless it reads valid (sorted and
-duplicate-free, a rule its controllers can satisfy). Controllers that are all
-plain keys stay rc/1. A bare key's edition (or withdraw_approval) of a resource
-whose genesis is rc/2 is written rc/2, marker only, so it shares the edition id
-with an identity's approval of the same body; the genesis must be held (exit 3
-otherwise), and an edition of a resource whose genesis is rc/1 stays rc/1.
+With --as <identity> --grant <id> the statement acts for a fixed-root identity
+(rc/2, the actor in the signed envelope): it is refused, nothing signed, unless
+the identity evaluator over the statements this store holds plus this line reads
+the act eligible (exit 2 when it is denied, naming why; exit 3 when it cannot
+decide, e.g. the grant or the identity is not held). A collection's genesis (a
+draft) may name typed controllers ({key: K} and/or {identity: I}): it is then
+signed rc/2 (body marker {}, no actor) from a bare key, and refused with nothing
+signed unless it reads valid (sorted and duplicate-free, a rule its controllers
+can satisfy).
 
-An edition naming an identity controller is written for a resource whose genesis
-is rc/2, and refused for a key-controlled one (KNOWN-LIMITS L-21), and an act
-for an identity on an edition (--as) needs a grant carrying `edition` for a
-resource that already exists. A holds is written beside an authored or observed
-whose bytes this store keeps (--no-holds withholds it); it stays your key's own
-(rc/1): your key holds the bytes.
+Controllers that are all plain keys stay rc/1. A bare key's edition (or
+withdraw_approval) of a resource whose genesis is rc/2 is written rc/2, marker
+only, so it shares the edition id with an identity's approval of the same body;
+the genesis must be held (exit 3 otherwise), and an edition of a resource whose
+genesis is rc/1 stays rc/1. An edition naming an identity controller is written
+for a resource whose genesis is rc/2, and refused for a key-controlled one
+(KNOWN-LIMITS L-21), and an act for an identity on an edition (--as) needs a
+grant carrying `edition` for a resource that already exists.
+
+A holds is written beside an authored or observed whose bytes this store keeps
+(--no-holds withholds it); it stays your key's own (rc/1): your key holds the
+bytes.
 
 External signing (identity profile §8): --prepare <file> --signer <key> writes
 an external-signing package and appends nothing; sign its PAE bytes with the key
@@ -60,8 +64,9 @@ Signing options:
                             has a FORK, and makes a fork when it is not a tip
   --ts <time>               the signer-declared time (RFC 3339 UTC); default
                             now; more than 300 s ahead is refused
-  --dry-run                 print what would be signed and committed, sign
-                            nothing, write nothing
+  --dry-run                 print what would be signed and committed; write
+                            nothing (a key file signs in memory and the
+                            signature is discarded)
 
 Statement options:
   --draft <file>            a JSON draft {"kind":…,"body":{…}}; the tool fills
@@ -71,7 +76,9 @@ Statement options:
   --content <file>          the bytes the statement is about; installed in the
                             store with the statements
   --media-type <type>       content.media_type
-  --type <type>             authored type (default dataset)
+  --type <type>             authored type: dataset, workflow, skill, synthesis,
+                            report or other (default dataset, with a warning
+                            that it was not stated)
   --provenance <json>       authored provenance object {workflow, inputs[,
                             environment]}
   --no-holds                authored or observed only: keep the bytes in the
@@ -137,5 +144,5 @@ External signing options:
                             hex); - reads standard input
 
 Examples:
-  commons publish --store store --key me.key --kind authored --content data.csv
-      --media-type text/csv
+  commons publish --store store --key me.key --kind authored --type dataset
+      --content data.csv --media-type text/csv

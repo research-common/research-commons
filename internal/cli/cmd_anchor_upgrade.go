@@ -31,7 +31,7 @@ import (
 // client comes from the binary (Env.Calendars).
 
 func init() {
-	flags := slices.Clone(writerFlags)
+	flags := withDryRunHelp(writerFlags, dryRunNoSign)
 	flags = append(flags,
 		Flag{Name: "calendar", Value: "url", Repeat: true, Help: "an OpenTimestamps calendar you allow to be asked (https only; repeatable); else $" + CalendarsEnv + ". A pending attestation naming another calendar is reported and not contacted"},
 		Flag{Name: "timeout", Value: "duration", Help: "give up on one calendar request after this long (Go duration, e.g. 10s); default 10s", Check: positiveDuration},

@@ -35,11 +35,11 @@ the file up once, somewhere only you can read, and don't reuse a payment key.
 ```bash
 echo "hello commons" > data.txt
 cd a
-COMMONS_KEY=../k.key commons publish --kind authored --content ../data.txt --licence CC0-1.0
+COMMONS_KEY=../k.key commons publish --kind authored --type dataset --content ../data.txt --licence CC0-1.0
 ```
 
 (or pass `--key ../k.key`). One command signs two statements, `authored` and `holds`, and commits them with the bytes
-in one journal record: `committed: yes`. Add `--dry-run` first to see what would be signed without writing anything.
+in one journal record: `committed: yes`. Add `--dry-run` first to see what would be signed without writing anything (with a key file the preview is signed in memory, so it is the exact line a real run would write, and the signature is thrown away).
 
 ```bash
 commons list

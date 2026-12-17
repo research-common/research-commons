@@ -328,8 +328,7 @@ func (r *Reader) fromEnvelope(full *canon.Object) (*Statement, error) {
 	// The signed string, the id and the size bound.
 	s.SignedString = PAE(PayloadType(s.Kind, Major), canon.Encode(env))
 	if len(s.SignedString) > MaxSignedString {
-		return nil, &refusal.Refusal{Class: refusal.Operational, Reason: refusal.SizeLimit,
-			Detail: "size limit " + strconv.Itoa(MaxSignedString)}
+		return nil, refusal.Oversize("the signed string", len(s.SignedString), MaxSignedString)
 	}
 	s.ID = ID(s.SignedString)
 
@@ -520,8 +519,7 @@ func otherMajor(s *Statement, env *canon.Object, major int, sig string) (*Statem
 	}
 	s.SignedString = PAE(PayloadType(s.Kind, major), canon.Encode(env))
 	if len(s.SignedString) > MaxSignedString {
-		return nil, &refusal.Refusal{Class: refusal.Operational, Reason: refusal.SizeLimit,
-			Detail: "size limit " + strconv.Itoa(MaxSignedString)}
+		return nil, refusal.Oversize("the signed string", len(s.SignedString), MaxSignedString)
 	}
 	s.ID = ID(s.SignedString)
 	return s, nil

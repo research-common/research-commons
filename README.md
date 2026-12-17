@@ -96,10 +96,10 @@ against this tool.
 
 ```bash
 commons init a                                   # a store: a directory holding rc-store
-commons key new --out k.key                      # a signing key file (mode 0600, never overwritten)
+commons key new --out k.key                      # a signing key file (mode 0600, never overwritten); keep it outside any git checkout or store
 echo "hello commons" > data.txt
 cd a
-COMMONS_KEY=../k.key commons publish --kind authored --content ../data.txt --licence CC0-1.0
+COMMONS_KEY=../k.key commons publish --kind authored --type dataset --content ../data.txt --licence CC0-1.0
 commons list                                     # the blob, "sole author", licence CC0-1.0
 commons verify sha256:<digest from list>         # exit 0: checked and passed
 cd .. && commons init b && cd b
@@ -137,7 +137,7 @@ takes `--json`, which prints one JSON object (an RFC 9457 problem-details object
 | `anchor headers sync` / `anchor status` | validate Bitcoin block headers from a file you obtain and persist them as this reader's chain view / report that view |
 | `pull` | admit a package (a store directory or a tar archive) under this reader's policy |
 | `fetch` | obtain blobs from the locations a `holds` statement names, verified by full hash |
-| `list` / `show` | the blobs, resources and statements the store holds (`list`: one line each), with authorship, grade and disclosures; an observation's referent status (finality, read through the source profiles the store's policy pins) and corroboration status; for a resource (its genesis id), an edition id or an approval id, the resource view: controllers and rule, current edition and the chain behind it, every edition with its approvals, any `FORK`, members, and the check of a completeness claim; a statement on a fork of its signer's log, the fork (`FORK` with its tips, or `merged`); for a task, its terms, readiness, every submission (`counted`, `undecided`, `not counted`, with every reason), grants, bound refutations and decisions |
+| `list` / `show` | the blobs, resources and statements the store holds (`list`: one entry per blob and one row per resource; an entry is several lines in the text form, and `--json` is the form to search), with authorship, grade and disclosures; an observation's referent status (finality, read through the source profiles the store's policy pins) and corroboration status; for a resource (its genesis id), an edition id or an approval id, the resource view: controllers and rule, current edition and the chain behind it, every edition with its approvals, any `FORK`, members, and the check of a completeness claim; a statement on a fork of its signer's log, the fork (`FORK` with its tips, or `merged`); for a task, its terms, readiness, every submission (`counted`, `undecided`, `not counted`, with every reason), grants, bound refutations and decisions |
 | `verify` | check a blob or statement from the statements held; `--rerun` re-runs a derivation under your policy; for a task, exit 0 when readiness is `ready`, `not ready` or settled by review and no decisions conflict, else 3 |
 | `run` | run a held workflow under your execution policy (`--exec-policy`) and print the result token, the environment record and the outputs; `--publish` signs what it emits (`authored` on a first derivation, `reproduced` over your own `authored` of the same workflow and inputs, `observed` for a workflow that requires the network) with per-output disclosures (`--licence out=CC-BY-4.0`) and the output blobs, as one unit |
 | `explain` | the statements, policy, evaluator and time context behind every token shown; `--since <file>` names what changed since an earlier `explain --json`, and why |

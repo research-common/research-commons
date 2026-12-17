@@ -7,6 +7,8 @@ Do not edit by hand: a test fails when this file and the code differ. `commons h
 Errors are RFC 9457 problem-details objects (`type`, `title`, `detail`, `class`, `scope`, `committed`,
 `next`, `exit`; peer-supplied text only in `peer_text`). Types are `urn:research-commons:problem:<slug>`.
 
+A refusal for size that measured the object adds three integer members: `size_bytes`, `limit_bytes` and `excess_bytes`. A statement over the signed-string limit (65,536 bytes) is the case today. A dry run of a signing command prints, on each statement, `signed_bytes` and `signed_bytes_limit`: the size that limit bounds.
+
 Platforms: Linux and macOS. Windows is not supported: the tool does not build for it.
 
 Stability: the `--json` output is not part of the format freeze. It carries no `schema` member yet, and may change when one is added.

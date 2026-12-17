@@ -142,8 +142,22 @@ var writerFlags = []Flag{
 	{Name: "key", Value: "file", Help: "the signing key file (else $" + KeyEnv + "); there is no default"},
 	{Name: "prev", Value: "id", Help: "the line of your log to extend; needed when your log has a FORK, and makes a fork when it is not a tip", Check: checkIDFlag},
 	{Name: "ts", Value: "time", Help: "the signer-declared time (RFC 3339 UTC); default now; more than 300 s ahead is refused", Check: checkTS},
-	{Name: "dry-run", Help: "print what would be signed and committed, sign nothing, write nothing"},
+	{Name: "dry-run", Help: dryRunFlagHelp},
 }
+
+// The one account of a dry run, used by the option's help, the commands' long help and the dry run's own note
+// (a test holds that they agree). A statement id is the hash of the signed string, which holds the signer, seq
+// and prev but not the signature; a key file's dry run still signs, in memory, because it builds the line
+// through the same path as a real run and reads it back, so the preview is the line a real run would write.
+const (
+	dryRunFlagHelp = "print what would be signed and committed; write nothing (a key file signs in memory and the signature is discarded)"
+	dryRunSigns    = "--dry-run writes nothing and publishes nothing. With a key file it signs in memory, so the statement printed is the one a real run would write, and discards the signature"
+	// dryRunNoSign is the option's help on a command whose dry run stops before a statement is built.
+	dryRunNoSign = "print what would be done; contact nothing, sign nothing, write nothing"
+	// dryRunNoteExternal is the note when the statement was signed elsewhere and given in a package.
+	dryRunNoteExternal = "dry run: nothing was written; the statement above is the one the package carries, with the signature given: nothing was signed here"
+	dryRunNote         = "dry run: nothing was written; the statements above were signed in memory with the key file and the signatures discarded"
+)
 
 func init() {
 	flags := slices.Clone(writerFlags)
@@ -157,7 +171,7 @@ func init() {
 		}},
 		Flag{Name: "content", Value: "file", Help: "the bytes the statement is about; installed in the store with the statements"},
 		Flag{Name: "media-type", Value: "type", Help: "content.media_type"},
-		Flag{Name: "type", Value: "type", Help: "authored type (default dataset)"},
+		Flag{Name: "type", Value: "type", Help: "authored type: dataset, workflow, skill, synthesis, report or other (default dataset, with a warning that it was not stated)"},
 		Flag{Name: "provenance", Value: "json", Help: "authored provenance object {workflow, inputs[, environment]}", Check: checkJSONObject},
 		Flag{Name: "no-holds", Help: "authored or observed only: keep the bytes in the store but write no holds (a withheld artifact)"},
 		Flag{Name: "about", Value: "digest|id", Help: "describes: the blob or statement described", Check: func(v string) error {
@@ -184,9 +198,9 @@ func init() {
 		flags = append(flags, disclosureFlag(d.Field, d.Shape))
 	}
 	flags = append(flags, extFlags...)
-	Register(&Command{Name: "publish", Examples: []string{"commons publish --store store --key me.key --kind authored --content data.csv --media-type text/csv"}, Summary: "sign and commit a statement (authored with its bytes, holds, describes, retracts, or a draft)",
+	Register(&Command{Name: "publish", Examples: []string{"commons publish --store store --key me.key --kind authored --type dataset --content data.csv --media-type text/csv"}, Summary: "sign and commit a statement (authored with its bytes, holds, describes, retracts, or a draft)",
 		Store: true, Writes: true, Flags: flags, Prepare: preparePublish, Run: publishCmd,
-		Help: "Signs with --key (or $" + KeyEnv + ") and commits through the store's journal: the blob and its statements land together or not at all. A draft is never stored unsigned. Your log's next seq and prev come from the statements this store holds; a FORK in your log is refused until you name --prev. --intended-for runs the named edition's rules first and refuses on fail. With availability withheld and content under " + strconv.Itoa(WithheldWarnBelow) + " bytes it warns that short content may be enumerable against its hash (a heuristic; include a nonce) and proceeds; the warning is not recorded. --dry-run signs nothing; with the same --ts its id is the id a real run signs only while your log has not moved, because the id commits to your log's prev and seq. A rotate_key draft is signed as written: none of `commons rotate`'s checks run (successor, key events already held, merged tips), so the way out after a compromise stays open; it warns and proceeds. With --as <identity> --grant <id> the statement acts for a fixed-root identity (rc/2, the actor in the signed envelope): it is refused, nothing signed, unless the identity evaluator over the statements this store holds plus this line reads the act eligible (exit 2 when it is denied, naming why; exit 3 when it cannot decide, e.g. the grant or the identity is not held). A collection's genesis (a draft) may name typed controllers ({key: K} and/or {identity: I}): it is then signed rc/2 (body marker {}, no actor) from a bare key, and refused with nothing signed unless it reads valid (sorted and duplicate-free, a rule its controllers can satisfy). Controllers that are all plain keys stay rc/1. A bare key's edition (or withdraw_approval) of a resource whose genesis is rc/2 is written rc/2, marker only, so it shares the edition id with an identity's approval of the same body; the genesis must be held (exit 3 otherwise), and an edition of a resource whose genesis is rc/1 stays rc/1. An edition naming an identity controller is written for a resource whose genesis is rc/2, and refused for a key-controlled one (KNOWN-LIMITS L-21), and an act for an identity on an edition (--as) needs a grant carrying `edition` for a resource that already exists. A holds is written beside an authored or observed whose bytes this store keeps (--no-holds withholds it); it stays your key's own (rc/1): your key holds the bytes." + extHelp + " An act (--as) is prepared as " + SigningPackageFormat + "; an authored act needs --no-holds, and its eligibility is read at --complete. " +
+		Help: "Signs with --key (or $" + KeyEnv + ") and commits through the store's journal: the blob and its statements land together or not at all. A draft is never stored unsigned. Your log's next seq and prev come from the statements this store holds; a FORK in your log is refused until you name --prev. --intended-for runs the named edition's rules first and refuses on fail. With availability withheld and content under " + strconv.Itoa(WithheldWarnBelow) + " bytes it warns that short content may be enumerable against its hash (a heuristic; include a nonce) and proceeds; the warning is not recorded. " + dryRunSigns + "; with the same --ts its id is the id a real run signs only while your log has not moved, because the id commits to your log's prev and seq. A rotate_key draft is signed as written: none of `commons rotate`'s checks run (successor, key events already held, merged tips), so the way out after a compromise stays open; it warns and proceeds. With --as <identity> --grant <id> the statement acts for a fixed-root identity (rc/2, the actor in the signed envelope): it is refused, nothing signed, unless the identity evaluator over the statements this store holds plus this line reads the act eligible (exit 2 when it is denied, naming why; exit 3 when it cannot decide, e.g. the grant or the identity is not held). A collection's genesis (a draft) may name typed controllers ({key: K} and/or {identity: I}): it is then signed rc/2 (body marker {}, no actor) from a bare key, and refused with nothing signed unless it reads valid (sorted and duplicate-free, a rule its controllers can satisfy). Controllers that are all plain keys stay rc/1. A bare key's edition (or withdraw_approval) of a resource whose genesis is rc/2 is written rc/2, marker only, so it shares the edition id with an identity's approval of the same body; the genesis must be held (exit 3 otherwise), and an edition of a resource whose genesis is rc/1 stays rc/1. An edition naming an identity controller is written for a resource whose genesis is rc/2, and refused for a key-controlled one (KNOWN-LIMITS L-21), and an act for an identity on an edition (--as) needs a grant carrying `edition` for a resource that already exists. A holds is written beside an authored or observed whose bytes this store keeps (--no-holds withholds it); it stays your key's own (rc/1): your key holds the bytes." + extHelp + " An act (--as) is prepared as " + SigningPackageFormat + "; an authored act needs --no-holds, and its eligibility is read at --complete. " +
 			"Without --as, only an edition or a withdraw_approval is prepared, as " + SigningPackageFormat2 + " (a controller key held apart approves through the package), in the major direct signing would pick; any other bare kind is refused at --prepare."})
 	tflags := append(slices.Clone(writerFlags),
 		Flag{Name: "name", Value: "text", Help: "a new task's name"},
@@ -213,6 +227,8 @@ type pubPrep struct {
 	// acting for an identity (--as, --grant), and the claims it amends; nil when the statement is bare-key
 	actor  *wire.Actor
 	amends []string
+	// typeDefaulted: --kind authored without --type, so the body's type is the default (publishCmd warns)
+	typeDefaulted bool
 	// task
 	taskName, taskID string
 	contract         *canon.Object
@@ -351,7 +367,7 @@ func preparePublish(c *Ctx) *Problem {
 		case "authored":
 			t, ok := c.Flag("type")
 			if !ok {
-				t = "dataset"
+				t, p.typeDefaulted = "dataset", true
 			}
 			setMember(p.body, "type", canon.String(t))
 			for _, d := range publishDisclosures {
@@ -681,6 +697,13 @@ func writeRefused(err error) *Problem {
 	if errors.As(err, &r) {
 		p.Class = r.Class
 		p.Title = "refused: " + r.Reason
+		if r.Reason == refusal.SizeLimit && r.Limit > 0 {
+			// the bound is on one statement's signed string (wire-format note §1), not on a blob: no policy raises it
+			p.Size, p.Limit = r.Size, r.Limit
+			p.Detail = "the statement is too large to sign: its signed string is " + strconv.Itoa(r.Size) + " bytes and every reader refuses one over " +
+				strconv.Itoa(r.Limit) + " (" + strconv.Itoa(r.Size-r.Limit) + " over); nothing was signed or appended"
+			p.Next = "make the statement smaller (for an edition, fewer members; a long list belongs in a blob the statement names); no policy raises this limit"
+		}
 	}
 	return p
 }
@@ -756,6 +779,9 @@ func publishCmd(c *Ctx) (*Obj, int, error) {
 		out.set("intended_for", pin)
 	}
 	var warns []string
+	if p.typeDefaulted {
+		warns = append(warns, typeDefaultWarning)
+	}
 	if w := withheldWarning(body); w != "" {
 		warns = append(warns, w)
 	}
@@ -925,6 +951,11 @@ const draftRotateWarning = "a rotate_key signed from a draft skips the checks `c
 	"no tip is merged, so lines on other branches are cut. This is deliberate (the way out after a compromise stays open); " +
 	"use `commons rotate` for the checks. This warning is not recorded and changes nothing"
 
+// typeDefaultWarning is printed when --kind authored is given without --type: the type is part of the signed body,
+// so the default is a claim the signer makes. Printed only; the statement is the same with or without it.
+const typeDefaultWarning = "--type was not given, so the statement says type dataset (the default). The type is part of what you sign: " +
+	"give --type (dataset, workflow, skill, synthesis, report or other) to state it yourself. This warning is not recorded and changes nothing"
+
 // WithheldWarnBelow is the content size, in bytes, under which publishing with availability withheld warns
 // (claims-model note §7, "availability can be withheld"). A commitment to low-entropy content is enumerable
 // against its hash; the tool cannot measure entropy, so size stands in for it. This is a heuristic, documented as
@@ -1064,6 +1095,10 @@ func commitUnitFrom(c *Ctx, out *Obj, op string, sts []signed, blobs []store.Dig
 		}
 		if _, dry := c.Flag("dry-run"); dry {
 			so.set("body", rawV{s.st.Body})
+			if n := len(s.st.SignedString); n > 0 {
+				// what the size limit bounds (wire-format note §1), so a caller sees how near a statement is
+				so.set("signed_bytes", intV(int64(n))).set("signed_bytes_limit", intV(wire.MaxSignedString))
+			}
 		}
 		l = append(l, so)
 		lines = append(lines, s.line)
@@ -1082,8 +1117,12 @@ func commitUnitFrom(c *Ctx, out *Obj, op string, sts []signed, blobs []store.Dig
 	}
 	effects = append(effects, "append "+strconv.Itoa(len(sts))+" statement(s) to "+sts[0].st.Signer+"'s log in one journal record")
 	if _, dry := c.Flag("dry-run"); dry {
-		out.set("dry_run", boolV(true)).set("committed", boolV(false)).set("would", texts(effects...)).
-			set("note", textV("dry run: the ids above are of signatures that were discarded; nothing was written"))
+		note := dryRunNote
+		if extOf(c) != nil {
+			// the statement came signed in a package: nothing was signed here
+			note = dryRunNoteExternal
+		}
+		out.set("dry_run", boolV(true)).set("committed", boolV(false)).set("would", texts(effects...)).set("note", textV(note))
 		return out, ExitOK, nil
 	}
 	c.Store.FaultPoint(store.BeforeBlobs)
@@ -1329,6 +1368,18 @@ func noteLock(out *Obj, l *store.WriterLock) {
 	if l != nil && !l.Held {
 		out.set("writer_lock", textV("not held: "+l.Why+"; proceeded without it, so a concurrent writer of this key may fork its log"))
 	}
+}
+
+// withDryRunHelp is flags with the --dry-run option's help replaced: for a command whose dry run differs from the
+// writers' (writerFlags).
+func withDryRunHelp(flags []Flag, help string) []Flag {
+	out := slices.Clone(flags)
+	for i := range out {
+		if out[i].Name == "dry-run" {
+			out[i].Help = help
+		}
+	}
+	return out
 }
 
 // lockFor takes the writer lock for a command that may write. A dry run writes nothing, so it takes none (a nil lock is a held one for Unlock and noteLock).

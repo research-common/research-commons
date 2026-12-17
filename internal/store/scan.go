@@ -536,6 +536,9 @@ func DefaultSecretPatterns() []SecretPattern {
 		{"private-key-block", regexp.MustCompile(`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----`)},
 		{"aws-access-key-id", regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`)},
 		{"bearer-token", regexp.MustCompile(`(?i)\bbearer\s+[a-z0-9._~+/-]{20,}=*`)},
+		// a signing key file of this tool (rc-key/0): the Ed25519 seed or the secp256k1 scalar, 64 hex. Matched by its
+		// value's shape, so a dataset member that merely has a field called "scalar" is not flagged.
+		{"rc-key-secret", regexp.MustCompile(`"(?:seed|scalar)"\s*:\s*"[0-9a-fA-F]{64}"`)},
 		{"keyed-secret", regexp.MustCompile(`(?i)"[a-z0-9_.-]*(?:secret|private[_-]?key|seed|passphrase)[a-z0-9_.-]*"\s*:\s*"[^"]{8,}"`)},
 	}
 }

@@ -42,6 +42,9 @@ type Refusal struct {
 	Class  Class
 	Reason string
 	Detail string
+	// Size and Limit are set on a SizeLimit refusal that measured the object: the bytes it has and the bytes
+	// allowed. Both are zero when the refusal is of another reason, or the object was refused unmeasured.
+	Size, Limit int
 }
 
 func (r *Refusal) Error() string {
@@ -49,6 +52,13 @@ func (r *Refusal) Error() string {
 		return fmt.Sprintf("%s: %s", r.Class, r.Reason)
 	}
 	return fmt.Sprintf("%s: %s (%s)", r.Class, r.Reason, r.Detail)
+}
+
+// Oversize is the operational refusal of what, measured at size bytes against limit. The detail keeps the
+// leading "size limit <limit>" every size refusal carries and adds the measure and the excess.
+func Oversize(what string, size, limit int) *Refusal {
+	return &Refusal{Class: Operational, Reason: SizeLimit, Size: size, Limit: limit,
+		Detail: fmt.Sprintf("size limit %d: %s is %d bytes, %d over", limit, what, size, size-limit)}
 }
 
 // Malformed is shorthand for an intrinsic malformed-statement refusal.
