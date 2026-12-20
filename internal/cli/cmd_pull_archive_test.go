@@ -5,11 +5,14 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/research-common/research-commons/internal/store"
 )
 
 var binBlob = []byte("\x00\xff\r\n\x1f\x8b binary \x00")
@@ -178,5 +181,26 @@ func TestPullGitArchive(t *testing.T) {
 	r := newWorld(t).run("pull", co, "--from-checkout", "--json")
 	if r.code != 0 || strings.Count(r.stdout, ".git (transport metadata, --from-checkout)") != 1 {
 		t.Fatalf("checkout tar with the flag: exit %d\n%s", r.code, r.stdout)
+	}
+}
+
+// A directory package has no outer archive member count. Point to that option
+// without suggesting that the reader can judge part of an archive (#337).
+func TestPullArchiveMemberCountAdvice(t *testing.T) {
+	dst := newWorld(t)
+	var buf bytes.Buffer
+	w := tar.NewWriter(&buf)
+	for i := 0; i <= store.DefaultLimits().Members; i++ {
+		if err := w.WriteHeader(&tar.Header{Name: fmt.Sprintf("f%d", i), Mode: 0600}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before := snapshot(t, dst.root)
+	r := dst.run("pull", writeFile(t, buf.Bytes(), "many.tar"), "--json")
+	if r.code != ExitCouldNot || !strings.Contains(r.stdout, "members=") || !strings.Contains(r.stdout, "pull the store directory") || snapshot(t, dst.root) != before {
+		t.Fatalf("member count: exit %d\n%s", r.code, r.stdout)
 	}
 }

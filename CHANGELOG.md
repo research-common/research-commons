@@ -437,6 +437,10 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
 
 ### Changed
 
+- Key examples in `key new` and `publish` help use a path under the home directory (#319). The output
+  stability note explicitly includes `hub check` JSON keys and labels (#321). `pull` help and archive
+  scan advice distinguish the archive member count limit from pulling a directory (#337).
+
 - The exact-bytes class now says what it fits. Two exact-bytes observations at one block hash with different bytes
   contradict each other, so a filtered extraction from a block (one contract's logs over a range, a parsed table) is
   published as `source` or `method`, or as one blob per referent whose query and canonical form the publisher states, never as two exact-bytes blobs at one hash. Claims-model
