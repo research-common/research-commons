@@ -11,7 +11,7 @@ A refusal for size that measured the object adds three integer members: `size_by
 
 Platforms: Linux and macOS. Windows is not supported: the tool does not build for it.
 
-Stability: the `--json` output is not part of the format freeze. It carries no `schema` member yet, and may change when one is added.
+Stability: the `--json` output is not part of the format freeze. It carries no `schema` member yet, and may change when one is added. This includes `hub check --json` row keys and label tokens. Pin automated checks to a tested tool revision and review the output before updating it.
 
 Signed fields beside the disclosures: `show`, `list`, `verify` and `explain` of a blob add a `declared_fields` member (an object, empty when nothing is declared) with the signed `authored` fields that are not disclosures: `type`, `description`, `attribution`, `comparator`, `supersedes` and `extends`. Each present field has a `state` token, the default `value` and its `signers`, and `rivals` (signer, statement and value of a claimant outside the default unit); a field with no default has `values` instead, every signed value with its signer and statement. The text output prints the block and, on the licence's lines, the attribution. `supersedes` and `extends` describe the statement's own blob only; the blob they name is not marked superseded. Members were only added.
 

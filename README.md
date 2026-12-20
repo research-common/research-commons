@@ -91,8 +91,8 @@ The module has three direct runtime dependencies (`golang.org/x/sys` comes in in
 
 ## The quick loop
 
-Two stores, one signed publication carried from one to the other, checked on arrival. Every command below was run
-against this tool.
+Two stores, one signed publication carried from one to the other, checked on arrival. Start in a fresh directory
+outside any Git checkout or store so the key stays out of both.
 
 ```bash
 commons init a                                   # a store: a directory holding rc-store
