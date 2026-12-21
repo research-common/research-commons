@@ -275,7 +275,7 @@ func beginExternal(c *Ctx, kind string) *Problem {
 		x.draft = &canon.Object{Keys: []string{"kind", "body"}, Members: map[string]canon.Value{"kind": canon.String(st.Kind), "body": plain}}
 		setFlag("draft", comp)
 		if st.Actor == nil {
-			// a bare approval: the major is decided again from the genesis held now, and the rebuilt envelope must
+			// a bare approval: the major is decided again from the draft and held branch, and the rebuilt envelope must
 			// be the prepared one (signExternal)
 			break
 		}

@@ -164,7 +164,10 @@ in the body and covered by the signature.
 
 **Which bare-key statements `/2` carries: `edition` and `withdraw_approval`**, in either major: `rc/2` marker-only
 for a resource whose genesis is `rc/2` (so the approval shares its edition id with an identity's approval of the
-same body), `rc/1` for a resource whose genesis is `rc/1`, exactly as `publish` chooses today. These are what a
+same body), `rc/1` for a resource whose genesis is `rc/1` by default. Direct and external signing use the
+same exceptions: a plain-key controller change stays `rc/1`, and a collection can adopt typed controllers
+and continue in `rc/2` (fixed-root identity note §2.1). Completion rechecks the draft against the held
+history and can only commit the exact envelope prepared. These are what a
 controller key exists to sign (#266, reason 2). Every other bare-key kind (`authored`, `observed`, `holds`,
 `describes`, `anchors`, task acts, a `genesis`) stays without a package route in `/2`: a device-held key that
 publishes claims does so as a delegate of an identity, through `publish --as`, which `/1` already carries. This is

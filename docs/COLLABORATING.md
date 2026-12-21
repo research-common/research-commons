@@ -113,10 +113,8 @@ A plain key listed beside the identity (`{"key": ...}`) approves the same draft 
 its edition is written `rc/2`, marker only, so under `k_of_n` the identity's approval and the key's approval of one draft
 are approvals of one edition.
 An edition of an identity-controlled collection may change its controllers to name an identity too: a collaborator's
-identity added beside yours, or, after a root compromise, a successor identity named by the second subject. A collection
-created key-controlled cannot be moved to identity control from the CLI (KNOWN-LIMITS L-21): for a collection whose
-genesis names only plain keys, the CLI refuses an edition whose `controllers` name an identity, so create the
-identity-controlled collection from the start.
+identity added beside yours, or, after a root compromise, a successor identity named by the second subject. See [Moving a collection to identity control](#moving-a-collection-to-identity-control)
+for a collection created with plain keys.
 
 `collection.json` shape: see **Collections** in the tool README. It needs `scope`,
 `maintainers` (with your address), `members`, and ideally `task_criteria` and
@@ -140,6 +138,44 @@ upstream can't alter what your gate accepts. Bump it deliberately, in its own PR
 
 Add yourself (handle + address) to the hub README's maintainer table, so contributors know
 whose signatures endorse what.
+
+### Moving a collection to identity control
+
+Keep the original genesis id. The current controllers authorize one new edition under the **old** rule.
+The proposed identity cannot install itself. The **new** rule applies to successors. Earlier statements
+retain their signatures and attribution.
+
+1. Fetch the complete history. Run `commons verify <collection-id> --json` and check the current edition
+   and controllers. Resolve forks first. Confirm the identity id and the delegate's grant for `edition`
+   on this collection. Keep the root key out of the collection's signing workflow.
+2. Prepare a normal edition draft with the same `body.resource` and the current **edition id** in
+   `body.predecessors`. Keep the full member list and other intended contents. To keep existing files,
+   use their existing digests. Add both fields below **inside** `body.contents`, replacing the placeholders.
+   This example allows either the identity or an independent backup key to authorize a successor.
+   Choose the rule and recovery authority deliberately ([identity note §8](DESIGN-notes-fixed-root-identity.md)).
+
+   ```json
+   {
+     "controllers": [{"identity":"<identity-id>"},{"key":"<backup-signer>"}],
+     "rule": {"any_one":true}
+   }
+   ```
+
+3. Each required old key reviews the identical draft with
+   `commons publish --draft transition.json --key <old-key> --dry-run`, then publishes it once without
+   `--dry-run`. A key held apart can use `--prepare`, `key sign` and `--complete`. Omit `--as` and
+   `--grant` for a bare approval. The writer adds the `rc/2` marker. Leave it out of the draft.
+4. Bring the approvals together. Verify that the original collection id resolves to the transition
+   and shows the intended controllers. Have the worker publish the next edition with
+   `--as <identity-id> --grant <grant-id>`. Fetch the transition before co-signing. Check the new tip,
+   old pins and `commons fsck` on an independent reader before retiring any old key.
+
+**Retirement.** For a key you still control, inspect all its log tips before a soft revocation
+(`revoke --reason cessation_of_operation`). It preserves the history it merges. For compromise, a hard
+revocation keeps only the history through the trusted `--last-good` **statement id**. Excluding a required
+transition approval can make the transition and its successors contested. A copy of a retired key can
+still cause a contested proposal on an older branch ([L-23](KNOWN-LIMITS.md)), even after a successful
+transition. A key's own revocation does not close identity grants. Use `identity cut` for those.
 
 ## 3. Contributor: join a hub
 

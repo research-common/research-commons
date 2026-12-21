@@ -207,11 +207,11 @@ func TypedGenesisDraft(d Draft) (Draft, error) {
 // withdrawal.
 var markerOnlyKinds = map[string]bool{"edition": true, "withdraw_approval": true}
 
-// MarkerOnlyDraft returns the edition or withdraw_approval d prepared as a bare key's statement about a resource
-// whose genesis is rc/2 (identity profile §2.3: an rc/2 line with the marker and no actor is key(K)'s, on an
+// MarkerOnlyDraft returns the edition or withdraw_approval d prepared as a bare key's rc/2 statement
+// about a resource (identity profile §2.3: an rc/2 line with the marker and no actor is key(K)'s, on an
 // identity-aware body): rc/2, crit [x_identity_v1], the body marker {} and NO actor. Approvals of one edition share
 // the major and the body bytes (§2.2), so a bare key's approval written this way and an identity's approval
-// (IdentityDraft) of the same draft approve one edition. The caller decides that the resource's genesis is rc/2;
+// (IdentityDraft) of the same draft approve one edition. The caller decides when to use rc/2;
 // WriterMajor(kind, false) stays Major, so nothing else is routed here. Like IdentityDraft it refuses a body that
 // already carries the marker and does not check the body schema: Write reads the signed line back through the
 // identity reader, which does.

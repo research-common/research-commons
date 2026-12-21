@@ -473,26 +473,6 @@ var limits = []limit{
 		},
 	},
 	{
-		id:  "L-21",
-		gap: "A key-controlled collection cannot be moved to identity control from the CLI: for a collection whose genesis names only plain keys (rc/1), the writer refuses an edition whose `contents.controllers` name an identity (its editions are rc/1, whose controllers are keys), although the reader resolves a typed identity controller. Create an identity-controlled collection instead: a collection genesis naming an identity controller is written (`publish --draft`, rc/2), a key acting for the identity under a grant carrying `edition` for it publishes its editions (`publish --as`), and those editions may name identity controllers (a collaborator's identity, or a successor identity after a root compromise)",
-		sources: []limitSource{
-			{file: "CHANGELOG.md", says: "KNOWN-LIMITS L-21 now covers that case"},
-			{file: "docs/COLLABORATING.md", says: "the CLI refuses an edition whose `controllers` name an identity"},
-			{help: []string{"publish"}, says: "refused for a key-controlled one (KNOWN-LIMITS L-21)"},
-		},
-		probe:  "`publish --draft` of an edition whose `contents.controllers` is a typed `{identity: …}` exits 2 (`controllers[0] is not a key`) and changes nothing",
-		closes: "an edition moving a key-controlled collection to identity control, written by the CLI (planned for 1.1)",
-		open: func(t *testing.T) (bool, string) {
-			h := newIDHome(t, wire.AlgEd25519)
-			ident := foreignIdentity(t, h, wire.AlgEd25519) // an identity's root signs no genesis (#271)
-			g := firstID(t, h.ok("publish", "--draft", h.file("genesis.json", `{"kind":"genesis","body":{"type":"collection","name":"c","controllers":["`+h.signer+`"],"rule":{"any_one":true}}}`)))
-			draft := h.file("edition.json", `{"kind":"edition","body":{"resource":"`+g+`","predecessors":["`+g+`"],"contents":{"members":[],"controllers":[{"identity":"`+ident+`"}],"rule":{"any_one":true}}}}`)
-			before := storeBytes(t, h.store)
-			r := h.run("publish", "--draft", draft)
-			return r.code == ExitDidNotStart && strings.Contains(r.stdout, "controllers[0] is not a key") && storeBytes(t, h.store) == before, r.stdout
-		},
-	},
-	{
 		id:  "L-25",
 		gap: "Only a bare key's `edition` and `withdraw_approval`, and a key's `revoke_key` and `rotate_key`, have an external-signing package route without `--as`: a bare `authored`, `observed`, `describes`, `genesis` or any other kind is refused at `publish --prepare`, so a key held apart (another machine, a device) signs those only as a delegate acting for an identity (`--as`), or not at all.",
 		sources: []limitSource{

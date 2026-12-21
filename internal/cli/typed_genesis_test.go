@@ -11,7 +11,7 @@ import (
 // TestPublishTypedGenesis: a bare key signs a collection genesis whose controllers are typed subjects (identity
 // profile §2.1): rc/2, the body marker {}, no actor, read back valid. `show` resolves the identity controller and
 // `list` lists the resource. A genesis of key controllers only stays rc/1. Refusals (a rule no controllers satisfy,
-// an unsorted typed list, an edition naming typed controllers from a bare key) leave the store byte-identical.
+// an unsorted typed list, an incomplete controller change) leave the store byte-identical.
 func TestPublishTypedGenesis(t *testing.T) {
 	for _, alg := range []string{wire.AlgEd25519, wire.AlgEIP191} {
 		t.Run(alg, func(t *testing.T) {
@@ -71,11 +71,11 @@ func TestPublishTypedGenesis(t *testing.T) {
 				t.Fatalf("key-only genesis is not plain rc/1: %s", l)
 			}
 
-			// an edition naming typed controllers from a bare key is still refused (identity profile §2.3)
+			// an incomplete controller change is still refused (identity profile §2.1)
 			before = storeBytes(t, h.store)
-			ed := h.file("e.json", `{"kind":"edition","body":{"resource":"`+g2+`","predecessors":["`+g2+`"],"contents":{"members":[],"controllers":[{"identity":"`+ident+`"}],"rule":{"any_one":true}}}}`)
-			if r := h.run("publish", "--draft", ed); r.code != ExitDidNotStart || !strings.Contains(r.stdout, "controllers[0] is not a key") {
-				t.Fatalf("typed edition from a bare key: %d %s", r.code, r.stdout)
+			ed := h.file("e.json", `{"kind":"edition","body":{"resource":"`+g2+`","predecessors":["`+g2+`"],"contents":{"members":[],"controllers":[{"identity":"`+ident+`"}]}}}`)
+			if r := h.run("publish", "--draft", ed); r.code != ExitDidNotStart || !strings.Contains(r.stdout, `"committed":false`) {
+				t.Fatalf("incomplete controller change: %d %s", r.code, r.stdout)
 			}
 			if storeBytes(t, h.store) != before {
 				t.Fatal("a refused edition changed the store")

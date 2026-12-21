@@ -39,6 +39,8 @@ its **writer**: `commons identity new|grant|cut` administer an identity and `pub
 acts for one, signed from a key file or through an external-signing package (`--prepare`, then `package show` and
 `key sign` on a machine that holds the key and no store, then `--complete`); `key sign --ledger` signs that package
 with a Ledger device running the Ethereum app (tested against a fake of the app and the emulator, and drilled on a physical Nano X; USB on Linux and macOS).
+An existing collection can [move to identity control](docs/COLLABORATING.md#moving-a-collection-to-identity-control)
+in one edition approved by its current controllers. Its collection id and previously signed editions stay unchanged.
 A controller key held apart approves editions the same way: `publish --prepare` without `--as` packages a bare
 key's `edition` or `withdraw_approval` as `rc-signing-package/2` (not frozen), in the major direct signing picks;
 and a key held apart revokes or rotates itself with `revoke --prepare` / `rotate --prepare`, whose `--complete`

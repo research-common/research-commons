@@ -322,8 +322,7 @@ func TestBareEditionOfTypedResourceEdges(t *testing.T) {
 	}
 	typed := firstID(t, m.backup.ok("publish", "--draft", draft("t.json", m.gid, `,"controllers":[{"key":"`+m.backup.signer+`"}],"rule":{"any_one":true}`, "")))
 	markerOnly(t, lineOf(t, m.backup.store, typed))
-	// a typed controller change naming an identity is written too: the resource is already identity-aware (its
-	// genesis is rc/2); a key-controlled collection's edition naming an identity is still refused (KNOWN-LIMITS L-21)
+	// A mixed typed controller change can name an identity alongside the backup key.
 	ctrl := []string{`{"identity":"` + m.ident + `"}`, `{"key":"` + m.backup.signer + `"}`}
 	if ctrl[0] > ctrl[1] {
 		ctrl[0], ctrl[1] = ctrl[1], ctrl[0]

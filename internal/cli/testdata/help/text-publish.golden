@@ -31,15 +31,15 @@ signed rc/2 (body marker {}, no actor) from a bare key, and refused with nothing
 signed unless it reads valid (sorted and duplicate-free, a rule its controllers
 can satisfy).
 
-Controllers that are all plain keys stay rc/1. A bare key's edition (or
-withdraw_approval) of a resource whose genesis is rc/2 is written rc/2, marker
-only, so it shares the edition id with an identity's approval of the same body;
-the genesis must be held (exit 3 otherwise), and an edition of a resource whose
-genesis is rc/1 stays rc/1. An edition naming an identity controller is written
-for a resource whose genesis is rc/2, and refused for a key-controlled one
-(KNOWN-LIMITS L-21), and an act for an identity on an edition (--as) needs a
-grant carrying `edition` for a resource that already exists.
+Controllers that are all plain keys stay rc/1. To move an existing collection to
+identity control, its current controllers approve an edition with complete typed
+contents.controllers and contents.rule. A bare key signs that change without
+--as, in rc/2. The new rule governs successors. Bare approvals use rc/2 for an
+rc/2 genesis or a held rc/2 collection predecessor, so they can combine with
+identity approvals. Plain-key controller changes stay rc/1.
 
+Hold the genesis (required, exit 3 if missing) and fetch predecessors before
+signing. Acting for an identity needs a grant carrying edition for the resource.
 A holds is written beside an authored or observed whose bytes this store keeps
 (--no-holds withholds it); it stays your key's own (rc/1): your key holds the
 bytes.

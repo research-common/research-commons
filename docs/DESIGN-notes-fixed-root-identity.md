@@ -91,6 +91,16 @@ not suppress the selected major's base schema. No conversion is performed on exi
 signed statements. Old key-only resources adopt typed controllers only through an
 edition authorized under their existing controller authority (or a new resource).
 
+For an existing `rc/1` collection, the writer selects marker-only `rc/2` for a bare
+approval of a typed controller change. A change to plain key strings uses `rc/1`.
+Without an explicit change, a bare approval follows the named predecessors: if
+any held predecessor edition of this collection is `rc/2`, use `rc/2` so that a
+key and an identity can co-approve one body (§2.2). A bare withdrawal follows
+the held target edition. Otherwise the `rc/1` default remains. Fetch predecessors
+before co-signing: missing evidence can leave a signer using that default.
+Other branches and the current tip do not select the major. These are writer
+choices only. The reader uses the major in each signed envelope.
+
 A dual-major reader never upgrades identity actor/marker use in `rc/1`: an `rc/1`
 `x_actor_v1` is not read (the line is evaluated as a bare-key line and grants nothing
 as an identity), and an `rc/1` `crit` naming `x_identity_v1` makes the line

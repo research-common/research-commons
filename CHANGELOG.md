@@ -11,6 +11,12 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
 
 ### Added
 
+- `publish --draft` can move a key-controlled collection to identity control in place (#343, closing L-21).
+  The old controllers approve an edition with a complete typed controller set and rule. Direct and external
+  signing use the existing marker-only `rc/2` form. A bare co-signer following that edition uses the same
+  edition id as an identity delegate. Existing signatures, collection ids, wire formats and reader rules
+  are unchanged. A former controller can still affect historical branches (L-23).
+
 - `docs/HARDWARE-COMPATIBILITY.md`: a page of hardware signing devices people have tested (device, firmware, app, host,
   build, and the result of eight fixed steps), generated from one report file per run in `docs/hardware-reports/`. It
   records observations, not support. A test checks every report's fields and verifies the signed line a report may
