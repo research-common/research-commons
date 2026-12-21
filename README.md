@@ -177,6 +177,7 @@ data commits onto it, and push again. Pushing straight to the hub's default bran
 | [`docs/DESIGN-notes-storage.md`](docs/DESIGN-notes-storage.md) | the store layout, journal, recovery, locking |
 | [`docs/DESIGN-notes-execution.md`](docs/DESIGN-notes-execution.md) | sandboxed re-execution |
 | [`docs/DESIGN-notes-bitcoin-time.md`](docs/DESIGN-notes-bitcoin-time.md) | time evidence from Bitcoin |
+| [`docs/DESIGN-notes-chain-retirement.md`](docs/DESIGN-notes-chain-retirement.md) | design alternative B for L-23, a public chain records a terminal choice of controller history |
 | [`docs/DESIGN-notes-fixed-root-identity.md`](docs/DESIGN-notes-fixed-root-identity.md) | the fixed-root identity profile (`rc/2`; reader and writer active, frozen) |
 | [`docs/DESIGN-notes-collection-approval.md`](docs/DESIGN-notes-collection-approval.md) | who must sign a curated edition: an optional signed proposal versus a required pair |
 | [`docs/DESIGN-notes-recoverable-root-identity.md`](docs/DESIGN-notes-recoverable-root-identity.md) | the recoverable-root identity profile (`rc/2`; reader active, no writer yet): an identity whose root can be replaced with a committed cold key |

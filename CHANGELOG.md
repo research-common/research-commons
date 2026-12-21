@@ -11,6 +11,9 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
 
 ### Added
 
+- [Alternative B for controller retirement](docs/DESIGN-notes-chain-retirement.md) (#345) compares a Bitcoin
+  record with Ethereum storage. Mutually exclusive with the reader pin in #346. Design only.
+
 - `docs/HARDWARE-COMPATIBILITY.md`: a page of hardware signing devices people have tested (device, firmware, app, host,
   build, and the result of eight fixed steps), generated from one report file per run in `docs/hardware-reports/`. It
   records observations, not support. A test checks every report's fields and verifies the signed line a report may
