@@ -11,6 +11,9 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
 
 ### Added
 
+- [Design proposal](docs/DESIGN-notes-controller-retirement.md) for preserving collection history after a
+  bare controller retires (#345). No change to verification, signing or known limits.
+
 - `docs/HARDWARE-COMPATIBILITY.md`: a page of hardware signing devices people have tested (device, firmware, app, host,
   build, and the result of eight fixed steps), generated from one report file per run in `docs/hardware-reports/`. It
   records observations, not support. A test checks every report's fields and verifies the signed line a report may
