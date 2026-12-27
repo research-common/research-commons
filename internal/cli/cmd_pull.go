@@ -345,7 +345,11 @@ func pullCmd(c *Ctx) (*Obj, int, error) {
 	}
 	out, err := gate.Commit(c.Store, rep)
 	if err != nil {
-		return nil, 0, failed(err, "store", out.Committed, "run status; if the store is damaged, fsck")
+		scope := "store"
+		if out.Committed {
+			scope = "operation " + out.Op
+		}
+		return nil, 0, failed(err, scope, out.Committed, "run status; if the store is damaged, fsck")
 	}
 	lines, _ := rep.Admitted()
 	if out.Op == "" {

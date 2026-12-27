@@ -23,6 +23,9 @@ import (
 var version, commit string
 
 func main() {
+	// Return a write error on a closed pipe so the CLI can report a lost
+	// receipt and preserve the command's exit status instead of dying by signal.
+	signal.Ignore(syscall.SIGPIPE)
 	env := cli.OSEnv(cli.Build{Version: research.Version(version), Commit: commit})
 	// The OCI sandbox runs a re-run only when the reader passes --rerun and an execution policy; nothing else
 	// in the binary reaches it.

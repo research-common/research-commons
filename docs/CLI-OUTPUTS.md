@@ -9,6 +9,8 @@ Errors are RFC 9457 problem-details objects (`type`, `title`, `detail`, `class`,
 
 A refusal for size that measured the object adds three integer members: `size_bytes`, `limit_bytes` and `excess_bytes`. A statement over the signed-string limit (65,536 bytes) is the case today. A dry run of a signing command prints, on each statement, `signed_bytes` and `signed_bytes_limit`: the size that limit bounds.
 
+If writing the result to stdout fails or stops short, an otherwise successful command exits 3. An existing nonzero exit stands. Discard partial output, including JSON. A diagnostic on stderr gives the operation ID when known. Inspect the same store before retrying: `commons status` shows pending work and `commons history --op <id>` can help locate the statements. History is best-effort; an empty result does not rule out a commit. Check the statements themselves. Repeating `publish` can append new statements. A successful write is not a guarantee of durable storage or downstream delivery.
+
 Platforms: Linux and macOS. Windows is not supported: the tool does not build for it.
 
 Stability: the `--json` output is not part of the format freeze. It carries no `schema` member yet, and may change when one is added. This includes `hub check --json` row keys and label tokens. Pin automated checks to a tested tool revision and review the output before updating it.

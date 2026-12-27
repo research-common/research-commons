@@ -1188,14 +1188,14 @@ func commitUnitFrom(c *Ctx, out *Obj, op string, sts []signed, blobs []store.Dig
 					Scope: "operation " + res.Op, Committed: true,
 					Detail: "the operation reached its commit point (journal record " + res.Op + ", statements " + strings.Join(ids, ", ") +
 						") and its statements are installed; finishing the journal record failed; the next open of this store finishes it; the error is in peer_text",
-					Next: "fix the cause in peer_text, then run commons repair " + res.Op + " (or let the next open finish it; commons status shows the record until then); publishing again is safe (idempotent)",
+					Next: "fix the cause in peer_text, then run commons repair " + res.Op + " (or let the next open finish it; commons status shows the record until then); check the installed statements before retrying: publishing again can append new statements",
 					Peer: err.Error(), Exit: ExitCouldNot}
 			}
 			return nil, 0, &Problem{Slug: "committed-pending-install", Title: "committed, pending install", Class: refusal.Operational,
 				Scope: "operation " + res.Op, Committed: true,
 				Detail: "the operation reached its commit point (journal record " + res.Op + ", statements " + strings.Join(ids, ", ") +
 					") and installing its statements failed; the record is kept and the next open of this store replays it; the error is in peer_text",
-				Next: "fix the cause in peer_text, then run commons repair " + res.Op + " (every open of the store replays the record too; if the replay keeps failing, status names it and the error); publishing again is safe (idempotent)",
+				Next: "fix the cause in peer_text, then run commons repair " + res.Op + " (every open of the store replays the record too; if the replay keeps failing, status names it and the error); check the installed statements before retrying: publishing again can append new statements",
 				Peer: err.Error(), Exit: ExitCouldNot}
 		}
 		return abort(failed(err, "store", false, "nothing was committed; run the command again"))

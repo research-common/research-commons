@@ -384,7 +384,7 @@ func keySignLedger(c *Ctx, o *ledgerOpts, pv *pkgView, path, out string, dry boo
 func writeSignature(c *Ctx, res *Obj, st *wire.Statement, out, signature string) (*Obj, int, error) {
 	line := []byte(signature + "\n")
 	if out == "-" {
-		if _, err := c.Env.Stdout.Write(line); err != nil {
+		if err := writeStdout(c.Env.Stdout, line); err != nil {
 			return nil, 0, failed(err, "standard output", false, "run the command again")
 		}
 		if c.Env.Stderr != nil {

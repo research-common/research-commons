@@ -431,12 +431,12 @@ func TestPublishCommittedPendingInstall(t *testing.T) {
 		t.Fatalf("pending install: %d %s", r.code, r.stdout)
 	}
 	op := strings.TrimPrefix(string(o.Members["scope"].(canon.String)), "operation ")
-	for _, want := range []string{"commit point", "journal record", "replays", "then run commons repair " + op, "publishing again is safe (idempotent)", "if the replay keeps failing, status names it"} {
+	for _, want := range []string{"commit point", "journal record", "replays", "then run commons repair " + op, "publishing again can append new statements", "if the replay keeps failing, status names it"} {
 		if !strings.Contains(r.stdout, want) {
 			t.Fatalf("message lacks %q: %s", want, r.stdout)
 		}
 	}
-	if strings.Contains(r.stdout, "do not publish again") {
+	if strings.Contains(r.stdout, "idempotent") {
 		t.Fatalf("advice names a step that is wrong: %s", r.stdout)
 	}
 	if strings.Contains(r.stdout, "force") {

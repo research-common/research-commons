@@ -611,8 +611,10 @@ func (s *Store) Release(blob Digest, sg Signer) (*ReleaseResult, error) {
 			Detail: fmt.Sprintf("%v; nothing committed, blob %s kept", err, blob)}
 	}
 	out, err := s.Commit("release", [][]byte{line}, nil)
-	res.Op = out.Op
-	if len(out.IDs) == 1 {
+	// Commit computes IDs before the journal record exists. Only the
+	// commit point makes them a receipt for a withdrawal.
+	if out.Committed && len(out.IDs) == 1 {
+		res.Op = out.Op
 		res.Withdrawal = out.IDs[0]
 	}
 	if err != nil {

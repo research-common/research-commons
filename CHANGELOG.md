@@ -116,6 +116,11 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
 
 ### Fixed
 
+- A failed or short stdout write now changes success to exit 3 and preserves an existing failure exit.
+  The stderr diagnostic names a committed operation when known, including on lost JSON errors. After a
+  committed publication, check the installed statements rather than assuming a retry is idempotent.
+  `gc --release` no longer reports a withdrawal as committed on a pre-commit failure.
+
 - A round of reader and curator reports (#319, #320, #323, #324, #328, #330, #333). Nothing here changes a statement,
   a verdict or an exit code: these are help text, warnings and diagnostics.
   - **A dry run with a key file signs in memory, and the help now says so** (#323). The `--dry-run` option's help and
