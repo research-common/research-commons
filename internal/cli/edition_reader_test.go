@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/research-common/research-commons/internal/canon"
+	"github.com/research-common/research-commons/internal/resolve"
 )
 
 func TestEditionPinUsesOwnSelectionAndRules(t *testing.T) {
@@ -136,4 +137,24 @@ func TestLocalFilesNoSelection(t *testing.T) {
 			t.Fatal("pretended to check files without an authorized edition")
 		}
 	}
+}
+
+// Current wire validation admits only objects. Exercise the reader directly so a
+// future member shape cannot cause a panic or a false claim of local coverage.
+func TestEditionUnknownMemberShape(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	entries := canon.Array{canon.String("unknown"), obj("statement", id, "role", "note")}
+	e := &resolve.Edition{State: resolve.Authorized, Body: obj("contents", obj("members", entries)), Members: entries}
+	t.Run("outcomes", func(t *testing.T) {
+		got := new(resolve.Resolver).EditionOutcomes(e)
+		if len(got) != 1 || got[id] != resolve.RuleOK {
+			t.Fatalf("unexpected outcomes: %v", got)
+		}
+	})
+	t.Run("local files", func(t *testing.T) {
+		got := new(view).localFiles(resourceRef{edition: e})
+		if got.get("checked") != boolV(false) || got.get("all_listed_content_present") != nil || got.get("why") == nil {
+			t.Fatalf("unexpected report: %v", got)
+		}
+	})
 }

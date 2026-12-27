@@ -178,8 +178,15 @@ func TestHelpExamplesRun(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "data.csv"), data, 0o644)
 	sum := sha256.Sum256(data)
 	digest := "sha256:" + hex.EncodeToString(sum[:])
+	// Model only the quoted $HOME example. Never expand the tester's own environment.
+	home := t.TempDir()
 	run := func(wd, ex string) result {
 		f := strings.Fields(strings.ReplaceAll(ex, "<digest>", digest))
+		for i, arg := range f {
+			if arg == `"$HOME/commons-signing.key"` {
+				f[i] = filepath.Join(home, "commons-signing.key")
+			}
+		}
 		if f[0] != "commons" {
 			t.Fatalf("example %q does not start with commons", ex)
 		}

@@ -28,7 +28,10 @@ func (v *view) localFiles(rr resourceRef) *Obj {
 	roles := map[string][]string{}
 	other := 0
 	for _, entry := range e.Members {
-		m := entry.(*canon.Object)
+		m, ok := entry.(*canon.Object)
+		if !ok || m == nil {
+			return newObj().set("checked", boolV(false)).set("why", textV("unrecognized edition member; no file check performed"))
+		}
 		d := bodyString(m, "content")
 		if d == "" {
 			other++

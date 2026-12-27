@@ -16,8 +16,8 @@ Store:
                        not authoritative)
 
 Read:
-  list                 every blob a statement in this store names, and every
-                       resource, one line of tokens each
+  list                 every blob a statement in this store names, with its
+                       authorship, grade and disclosures, and every resource
   show                 show a blob (authorship, grade, every disclosure), a
                        statement, a resource, or a key
   explain              the statements, policy, evaluator and time context behind

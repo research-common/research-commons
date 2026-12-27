@@ -291,7 +291,8 @@ func TestWithheldShortWarning(t *testing.T) {
 	var bodies []*canon.Object
 	for _, c := range cases {
 		p := newPubWorld(t)
-		r := p.publish("--kind", "authored", "--content", p.file("c", c.data), "--no-holds", "--availability", c.av)
+		// --type is stated: the case is the withheld warning alone, and an omitted type has a warning of its own
+		r := p.publish("--kind", "authored", "--type", "dataset", "--content", p.file("c", c.data), "--no-holds", "--availability", c.av)
 		if r.code != 0 {
 			t.Fatalf("%s: publication did not proceed: %d %s", c.name, r.code, r.stdout)
 		}
@@ -337,7 +338,7 @@ func (p *pubWorld) publishHuman(t *testing.T, c struct {
 	warn           bool
 }) string {
 	t.Helper()
-	r := runIn(p.root, nil, "publish", "--key", p.key, "--kind", "authored", "--content", p.file("c2", c.data), "--no-holds", "--availability", c.av, "--dry-run")
+	r := runIn(p.root, nil, "publish", "--key", p.key, "--kind", "authored", "--type", "dataset", "--content", p.file("c2", c.data), "--no-holds", "--availability", c.av, "--dry-run")
 	if r.code != 0 {
 		t.Fatalf("human dry run: %d %s", r.code, r.stdout)
 	}

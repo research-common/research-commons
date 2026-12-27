@@ -324,6 +324,14 @@ func renderCommandHelp(c *Command, width int) string {
 			columnFixed(&b, "  ", es, label, width)
 		}
 	}
+	if as := argEntries(c); len(as) > 0 {
+		b.WriteString("\nArguments:\n")
+		label := 0
+		for _, e := range as {
+			label = max(label, runeLen(e[0]))
+		}
+		columnFixed(&b, "  ", as, min(label, 24), width)
+	}
 	if len(c.Examples) > 0 {
 		b.WriteString("\nExamples:\n")
 		for _, e := range c.Examples {
@@ -331,6 +339,37 @@ func renderCommandHelp(c *Command, width int) string {
 		}
 	}
 	return b.String()
+}
+
+// argEntries is the Arguments section of a command's help: each positional argument whose shape is checked, with
+// what a value of that shape looks like. Free text has no entry (the command's own help says what it is).
+func argEntries(c *Command) [][2]string {
+	var out [][2]string
+	for _, a := range c.Args {
+		if h := shapeHelp(a.Shape); h != "" {
+			out = append(out, [2]string{"<" + a.Name + ">", h})
+		}
+	}
+	return out
+}
+
+// shapeHelp says what a value of the shape looks like, in the words of the wire-format note: a content digest
+// carries the sha256: prefix and a statement id does not, so a file's checksum is a digest only with the prefix.
+func shapeHelp(s Shape) string {
+	const digest = "a content digest: sha256: followed by 64 lowercase hex (a file's sha256 checksum with that prefix)"
+	const id = "a statement id: 64 lowercase hex, no prefix"
+	const alias = "a display alias of either: its first 12 hex, bare (a digest's alias may also be written sha256: plus those 12)"
+	switch s {
+	case ShapeRef:
+		return digest + "; or " + id + "; or " + alias
+	case ShapeRefOrKey:
+		return digest + "; or " + id + "; or " + alias + "; or a key: ed25519: followed by 64 lowercase hex, or 0x followed by 40 lowercase hex"
+	case ShapeDigest:
+		return digest
+	case ShapeID:
+		return id
+	}
+	return ""
 }
 
 // columnFixed is column with the label width given, so the groups of one page align with each other.

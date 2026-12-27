@@ -360,4 +360,38 @@ func TestKeyScanConfigurable(t *testing.T) {
 	}
 }
 
+// TestKeyScanSigningKeyFiles: the default patterns flag a signing key file of either algorithm by the shape of its
+// secret (a "seed" or a "scalar" of 64 hex), never echo it, and leave alone a dataset that merely has a member
+// called scalar.
+func TestKeyScanSigningKeyFiles(t *testing.T) {
+	secret := strings.Repeat("0123456789abcdef", 4)
+	for _, file := range []string{
+		`{"alg":"ed25519","format":"rc-key/0","seed":"` + secret + `"}`,
+		`{"alg":"eip191-secp256k1","format":"rc-key/0","scalar":"` + secret + `"}`,
+		"{\n  \"scalar\" : \"" + strings.ToUpper(secret) + "\"\n}",
+	} {
+		fs, _ := KeyScan{}.Inspect("me.key", []byte(file))
+		found := false
+		for _, f := range fs {
+			found = found || f.Rule == "secret-pattern:rc-key-secret"
+			if strings.Contains(strings.ToLower(f.Detail), secret) {
+				t.Fatal("secret echoed")
+			}
+		}
+		if !found {
+			t.Errorf("a key file was not flagged: %v for %.40s…", fs, file)
+		}
+	}
+	for _, data := range []string{
+		`{"scalar": 1.5, "unit": "m"}`,
+		`{"scalar": "mass"}`,
+		`{"scalar": "` + secret[:40] + `"}`,
+		`{"field": "scalar", "value": "` + secret + `"}`,
+	} {
+		if fs, _ := (KeyScan{}).Inspect("m", []byte(data)); len(fs) != 0 {
+			t.Errorf("a dataset member was flagged: %v for %s", fs, data)
+		}
+	}
+}
+
 func mustRE(s string) *regexp.Regexp { return regexp.MustCompile(s) }

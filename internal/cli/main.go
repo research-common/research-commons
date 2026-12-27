@@ -584,6 +584,13 @@ func helpObj(c *Command) *Obj {
 	if len(fl) > 0 {
 		o.set("options", fl)
 	}
+	var al listV
+	for _, e := range argEntries(c) {
+		al = append(al, newObj().set("argument", textV(e[0])).set("summary", textV(e[1])))
+	}
+	if len(al) > 0 {
+		o.set("arguments", al)
+	}
 	o.text = func(w int) string { return renderCommandHelp(c, w) }
 	return o
 }
@@ -614,8 +621,9 @@ func outputsMarkdown() string {
 	b.WriteString("Generated from `internal/cli` (`exit.go`, `vocab.go`) by `RC_UPDATE_DOCS=1 go test -run TestOutputsDoc ./internal/cli`.\n")
 	b.WriteString("Do not edit by hand: a test fails when this file and the code differ. `commons help exits` and\n`commons help outputs` print the same tables.\n\n")
 	b.WriteString("Errors are RFC 9457 problem-details objects (`type`, `title`, `detail`, `class`, `scope`, `committed`,\n`next`, `exit`; peer-supplied text only in `peer_text`). Types are `" + ProblemTypeBase + "<slug>`.\n\n")
+	b.WriteString("A refusal for size that measured the object adds three integer members: `size_bytes`, `limit_bytes` and `excess_bytes`. A statement over the signed-string limit (65,536 bytes) is the case today. A dry run of a signing command prints, on each statement, `signed_bytes` and `signed_bytes_limit`: the size that limit bounds.\n\n")
 	b.WriteString("Platforms: Linux and macOS. Windows is not supported: the tool does not build for it.\n\n")
-	b.WriteString("Stability: the `--json` output is not part of the format freeze. It carries no `schema` member yet, and may change when one is added.\n\n")
+	b.WriteString("Stability: the `--json` output is not part of the format freeze. It carries no `schema` member yet, and may change when one is added. This includes `hub check --json` row keys and label tokens. Pin automated checks to a tested tool revision and review the output before updating it.\n\n")
 	b.WriteString("Signed fields beside the disclosures: `show`, `list`, `verify` and `explain` of a blob add a `declared_fields` member (an object, empty when nothing is declared) with the signed `authored` fields that are not disclosures: `type`, `description`, `attribution`, `comparator`, `supersedes` and `extends`. Each present field has a `state` token, the default `value` and its `signers`, and `rivals` (signer, statement and value of a claimant outside the default unit); a field with no default has `values` instead, every signed value with its signer and statement. The text output prints the block and, on the licence's lines, the attribution. `supersedes` and `extends` describe the statement's own blob only; the blob they name is not marked superseded. Members were only added.\n\n")
 	b.WriteString("## Edition and batch reads\n\nAn authorized edition or approval ID adds `pinned_edition.membership` to `show`, `explain` and `verify`. `resource_view.membership` still means current. Each applies that edition's own rules to the evidence held now.\n\n`verify --local-files ID` adds `local_files` without changing the verification exit. Check `checked` and `all_listed_content_present` separately. The report covers only direct content entries.\n\nWith 2–32 references, `verify` returns ordered `results` rows (`target`, `result`) with single-target exits and causes, plus `exit` and `exit_name` for the batch. All rows share one loaded statement view. The lowest nonzero exit wins; all zero yields zero. See [Reading an edition](READING-AN-EDITION.md) for scope and examples.\n\n")
 	b.WriteString("## Exit codes\n\n| exit | name | meaning |\n|---|---|---|\n")

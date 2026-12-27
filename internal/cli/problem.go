@@ -25,6 +25,9 @@ type Problem struct {
 	// Peer is the offending peer- or user-supplied text, carried verbatim as a JSON string; "" when none.
 	Peer string
 	Exit int
+	// Size and Limit, set together on a size-limit refusal that measured the object, print as the members
+	// size_bytes, limit_bytes and excess_bytes.
+	Size, Limit int
 }
 
 // ProblemTypeBase prefixes every problem type. It is a URN, not a URL: the type identifies the problem and
@@ -45,6 +48,9 @@ func (p *Problem) obj() *Obj {
 		set("exit", intV(p.Exit))
 	if p.Peer != "" {
 		o.set("peer_text", peerV(p.Peer))
+	}
+	if p.Limit > 0 {
+		o.set("size_bytes", intV(int64(p.Size))).set("limit_bytes", intV(int64(p.Limit))).set("excess_bytes", intV(int64(p.Size-p.Limit)))
 	}
 	return o
 }

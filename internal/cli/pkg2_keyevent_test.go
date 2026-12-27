@@ -517,6 +517,10 @@ func TestPackage2KeyEventHead(t *testing.T) {
 	if d.code != ExitOK || !slices.Equal(cut(d), want) || !strings.Contains(d.stdout, `"dry_run":true`) || storeBytes(t, h.store) != before {
 		t.Fatalf("--escrowed --dry-run: %d %s", d.code, d.stdout)
 	}
+	// the statement was signed elsewhere and came in the package: the note must not say a key file signed it here
+	if note := jsonOf(t, d).Members["note"]; note == nil || string(note.(canon.String)) != dryRunNoteExternal || strings.Contains(string(note.(canon.String)), "key file") {
+		t.Fatalf("--complete --dry-run note: %s", canon.Encode(note))
+	}
 	e := h.run("revoke", "--complete", pp, "--signature", sig, "--escrowed")
 	if e.code != ExitOK || !slices.Equal(cut(e), want) || lineOf(t, h.store, string(pkg.Members["statement"].(canon.String))) == "" {
 		t.Fatalf("--escrowed does not complete and list the cut lines: %d %s", e.code, e.stdout)

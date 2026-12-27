@@ -37,7 +37,7 @@ func init() {
 			"That check sees this store only, not any other: use a key generated for this purpose, one that has signed nothing anywhere (the tool cannot see other stores, and an old key's earlier lines would become part of the identity's lineage). " +
 			"Use the root key for administration only (identity grant, identity cut) and keep it offline: it is the identity's only administrator, and fixed-root-v1 has no recovery if it is lost or stolen. " +
 			"One ordinary statement by the root (an authored, a holds, a genesis) ends the identity: every reader that holds it reads the identity's acts unknown, earlier ones included. Every writer refuses one (exit 1, nothing signed) in a store that holds the inception; describes, anchors and key events stay allowed. " +
-			"--dry-run prints the exact statement and signs nothing; with the same --ts the dry run's id is the id the real run signs, as long as the signer's log has not moved in between (the id commits to prev and seq)." + extHelp})
+			dryRunSigns + "; with the same --ts the dry run's id is the id the real run signs, as long as the signer's log has not moved in between (the id commits to prev and seq)." + extHelp})
 	gflags := append(slices.Clone(writerFlags), extFlags...)
 	gflags = append(gflags,
 		Flag{Name: "identity", Value: "id", Help: "the identity (its inception id); your key must be its root", Check: checkIDFlag},
@@ -76,7 +76,7 @@ func init() {
 	Register(&Command{Name: "identity cut", Summary: "cut a grant: the delegate's acts after --last-good stop counting for the identity",
 		Store: true, Writes: true, Flags: cflags, Prepare: prepareIdentityCut, Run: identityCutCmd,
 		Help: "Signs an identity_cut (rc/2) with the identity's root key. It cannot be undone: the delegate's acts under the grant after --last-good count toward nothing for the identity, now and for every reader that holds the cut; the acts at or before it keep counting. --last-good is required (an id, or none to keep nothing); the tool never picks it. It must be a line of the grant's delegate key that this store holds: any line of that key is accepted, a bare-key line (one signed without --as) included, because it only marks a prefix of the key's log, and each act kept must still be signed under this grant to count. A line of any other key is refused. Choosing it is yours alone: name the last act you can attest was the delegate's own, not the last act you have seen, because a thief's act inside the kept prefix keeps counting. " +
-			"Every held act under the grant is listed with what happens to it. --dry-run signs nothing and lists the same. " +
+			"Every held act under the grant is listed with what happens to it. " + dryRunSigns + ", and lists the same. " +
 			"Refused (exit 2) without --last-good or --reason; (exit 1) when your key is not the identity's root, the grant is not the identity's, or --last-good names a line of another key; exit 3 when the identity, the grant or the --last-good line is not held here." + extHelp})
 }
 

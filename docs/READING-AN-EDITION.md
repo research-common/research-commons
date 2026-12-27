@@ -2,7 +2,8 @@
 
 A collection may have changed since someone cited it. Start with the **edition ID** from the citation,
 not the collection's current edition, a repository branch, or its README. An approval statement ID
-also selects that edition. Look up the full IDs again if you have only local display aliases.
+also selects that edition. Use the full edition ID: unlike a held approval statement, an edition
+has no short alias. A prefix of an edition ID does not select that edition.
 
 ```sh
 commons verify "$edition" --local-files --json > report.json
@@ -27,7 +28,7 @@ jq '{exit, pinned: .pinned_edition.membership.count,
    content digest, including entries whose rules did not pass. With a collection ID it uses current;
    with a pin it uses only that pin. `local_files` reports `edition`, `distinct`, `present`, `missing`,
    `corrupt` (hash mismatch), `unreadable`, `non_content_entries` and `problems` ordered by digest with
-   their roles. `checked: false` means no authorized selection to inspect, not a successful check.
+   their roles. `checked: false` means the check did not run (for example, there was no authorized selection).
    No downloading, recursive traversal, `holds` inference or reading-copy comparison. Local possession
    does not change the verification exit or prove a collection's completeness. Re-hashing may be expensive.
 
@@ -43,12 +44,20 @@ commons verify "$edition" --local-files --json > report.json &&
                     .all_listed_content_present)' report.json
 ```
 
+This gate deliberately rejects **statement and resource members**, even when every listed file is
+present. For a mixed edition (for example, a page and a pinned annotation), check the expected
+non-content entries separately. A local file check does not verify the annotation or follow the resource.
+
 ## Compare several references
 
 ```sh
 commons verify "$approval" "$edition" "$collection" "$digest" --json > checks.json
 jq '.results[] | {target, exit: .result.exit, causes: .result.causes}' checks.json
 ```
+
+Prefer `--json` for large collections: the text output can repeat a full member list for each target.
+Read `status_scope` and, when present, `identity_evaluator` on each `.results[].result`, not on the
+batch wrapper. Each row describes its own verification.
 
 For 2–32 references, `results` keeps input order, duplicates and each single-target answer. `target`
 is the full reference after alias resolution. A missing full ID gets its own outcome; an invalid argument
@@ -75,6 +84,25 @@ with role `inventory`. Its bytes can be JSON such as this schematic example (rep
 ]}
 ```
 
+The signed entry and the inventory row use `role`; the reader report uses `member_role`.
+After checking the pin and its membership as above, extract the single inventory digest:
+
+```sh
+jq -er '
+  [.pinned_edition.membership.members[] | select(.member_role == "inventory")]
+  | if length == 0 then error("no inventory")
+    elif length > 1 then error("ambiguous inventory")
+    elif .[0].by != "content" then error("inventory must be content")
+    else .[0].member end' report.json
+```
+
+No inventory means this naming convention is not in use, not that the edition is invalid. With more
+than one, do not choose by order. In either case, the signed selection still stands on its own.
+
+- Require `collection` and `files` at the top level and `path`, `content` and `role` in each row.
+  Applications may add a `schema` version marker and extra fields. Ignore unknown keys for this
+  comparison. An inventory copy of a licence, type or size is a convenience; check the author's
+  signed `authored` statement for the disclosure, not the curator's copy.
 - Publish the inventory **after** computing the file digests, **before** approving the edition. It omits
   itself and the resulting edition ID to avoid a circular digest. Reserve `inventory.json` in the reading
   copy. A release tag is a hint, not evidence. Preserve each file's actual terms and disclosures; inclusion

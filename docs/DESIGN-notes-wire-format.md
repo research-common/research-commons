@@ -73,7 +73,7 @@ disagree on one byte produce different statement ids, so every rule below is a c
 | booleans | `true` / `false` | |
 | arrays | order is significant and preserved. A kind that treats a list as a set (`controllers`, `predecessors`, `crit`) says so and refuses duplicates and members not sorted by the key order above | refuses (intrinsic) |
 | nesting | depth ≤ 16 (the envelope object is depth 1) | refuses (operational: `depth limit 16`) |
-| size | signed string ≤ 65 536 bytes. The bound is on the statement, not the data: anything list-shaped and large (a per-request fetch log, a member list of thousands) belongs in a blob the statement hashes (§5, source referent) | refuses (operational: `size limit 65536`) |
+| size | signed string ≤ 65 536 bytes. The bound is on the statement, not the data: anything list-shaped and large (a per-request fetch log, a member list of thousands) belongs in a blob the statement hashes (§5, source referent) | refuses (operational: `size limit 65536`, followed by the measured size and the excess) |
 | top level | the envelope is an object; anything else is not a statement | refuses (intrinsic) |
 
 The canonical form is **what the signer signed**, so a reader never re-canonicalises a received statement

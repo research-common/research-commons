@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"io"
-	"slices"
 	"strings"
 	"time"
 
@@ -45,7 +44,7 @@ type CalendarConfig struct {
 type CalendarBuilder func(url string, cfg CalendarConfig) (btctime.Calendar, error)
 
 func init() {
-	flags := slices.Clone(writerFlags)
+	flags := withDryRunHelp(writerFlags, dryRunNoSign)
 	flags = append(flags,
 		Flag{Name: "calendar", Value: "url", Repeat: true, Help: "an OpenTimestamps calendar to submit to (https only; repeatable); else $" + CalendarsEnv + " (comma- or space-separated). There is no default list: calendars are your local policy"},
 		Flag{Name: "timeout", Value: "duration", Help: "give up on one calendar after this long (Go duration, e.g. 10s); default 10s", Check: positiveDuration},

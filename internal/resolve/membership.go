@@ -70,7 +70,10 @@ func (r *Resolver) EditionOutcomes(e *Edition) map[string]Outcome {
 	// resolve an authorship record for every digest just to discover there is no rule.
 	if len(rules) == 0 {
 		for _, entry := range e.Members {
-			m := entry.(*canon.Object)
+			m, ok := entry.(*canon.Object)
+			if !ok || m == nil {
+				continue // Match editionMembers: only recognized entries get outcomes.
+			}
 			for _, by := range []string{"content", "statement", "resource"} {
 				if k := str(m, by); k != "" {
 					out[k] = RuleOK
