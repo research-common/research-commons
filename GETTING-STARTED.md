@@ -20,6 +20,8 @@ Or from a clone of the repository (the default branch, `next`): `go install ./cm
 
 ## 2. Make a store and a key
 
+Start outside any Git checkout or store: the example keeps the key in `demo`, beside the store, not in it.
+
 ```bash
 mkdir demo && cd demo
 commons init a
