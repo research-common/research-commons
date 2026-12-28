@@ -9,6 +9,10 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
 
 ## [Unreleased]
 
+- `show` and `explain` on content include the signed subject and links of held descriptions.
+  [Choosing an annotation](docs/READING-AN-EDITION.md#which-annotation-did-the-curator-choose)
+  distinguishes an explicit edition pin from an edition-relative link (#332).
+
 - Readers show authorized pinned membership separately from current membership (#325). `verify --local-files`
   reports direct content availability without changing the verification exit (#334). Statement-only `verify`
   accepts up to 32 references under one reader view (#335). [Reading an edition](docs/READING-AN-EDITION.md)

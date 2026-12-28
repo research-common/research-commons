@@ -404,6 +404,16 @@ func (v *view) held(a *resolve.Artifact) listV {
 	for _, p := range a.Held {
 		e := newObj().set("kind", textV(p.St.Kind)).set("statement", refV(p.St.ID)).set("signer", refV(p.St.Signer))
 		b := p.St.Body
+		// A description of the claim is not one of the bytes. Keep the signed
+		// subject and link list as written, including order and URI fragments.
+		// A link never selects an annotation for an edition or traverses a target.
+		if p.St.Kind == "describes" {
+			for _, field := range []string{"about", "links"} {
+				if x, ok := b.Get(field); ok {
+					e.set(field, rawV{x})
+				}
+			}
+		}
 		for _, k := range []string{"note", "reason", "result"} {
 			if s, ok := b.Get(k); ok {
 				if t, ok := s.(canon.String); ok {

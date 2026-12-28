@@ -45,8 +45,19 @@ commons verify "$edition" --local-files --json > report.json &&
 ```
 
 This gate deliberately rejects **statement and resource members**, even when every listed file is
-present. For a mixed edition (for example, a page and a pinned annotation), check the expected
-non-content entries separately. A local file check does not verify the annotation or follow the resource.
+present. For a mixed edition, keep the other checks, require at least one content digest
+(`.local_files.distinct > 0`), and replace the zero test with a check of the expected non-content
+count **and** the exact non-content entries. For example, for one known annotation and no other
+non-content members, require `.local_files.non_content_entries == 1` and, at the report root:
+
+```jq
+[.pinned_edition.membership.members[] | select(.by != "content") | [.by, .member_role, .member, .state]]
+  == [["statement", "annotation", $statement, "ok"]]
+```
+
+Pass the expected full ID with `--arg statement "$statement"`. Check the statement itself and its
+subject separately [as below](#which-annotation-did-the-curator-choose). A local file check does not
+verify the annotation or follow a resource.
 
 ## Compare several references
 
@@ -112,7 +123,8 @@ than one, do not choose by order. In either case, the signed selection still sta
   one logical path per row. Treat paths as labels, not instructions. Use relative slash-separated names
   with no empty, `.` or `..` components, backslashes, drive prefixes or control characters. Reject duplicate
   names and file/directory collisions; check for target-specific name collisions before any export.
-- Compare the **multiset** of `(content, role)` pairs against all other selected entries. Two paths can
+- Compare the **multiset** of `(content, role)` pairs against all other selected **content** entries.
+  Check any statement or resource entries separately; do not treat them as files. Two paths can
   use identical bytes only with matching multiplicity. Report an inventory mismatch separately from
   missing bytes, failed rules and a mirror not checked. To check a mirror, compare every named file by
   digest, the inventory itself, and the complete set of paths. Never infer that check from `--local-files`.
@@ -123,3 +135,74 @@ than one, do not choose by order. In either case, the signed selection still sta
 
 Indexing an unlisted file does **not** make it an endorsed member. A resource ID alone does not pin a
 child edition. Check any referenced child selection and its authority independently.
+
+## Which annotation did the curator choose?
+
+One page can keep the same bytes while its bibliography changes. `commons show "$page" --json`
+(and `explain`) preserves each description's signed `about` and optional `links` in `statements_about`.
+Filter on `about.content`: a note about an authorship statement is not a note about the page itself.
+These are held statements, not a list of curator choices. Neither link order, timestamp, a link back to
+the collection nor a match between the cited digest and a listed paper proves a choice.
+
+**Direct pin.** For a small selection, list both the page and the chosen `describes` statement in the
+edition's `contents.members`. For example, where `annotation` is a role chosen by this library:
+
+```json
+[{"content":"sha256:<page-hex>","role":"page"},
+ {"statement":"<describes-id>","role":"annotation"}]
+```
+
+The following join lists direct annotation pins **about this page**. First check the intended resource
+and authorized edition as above. Use full IDs, a full page digest and the same unchanging store.
+
+```sh
+commons verify "$edition" --json > edition.json &&
+commons show "$page" --json > page.json &&
+jq -s --arg page "$page" --arg edition "$edition" --arg collection "$collection" '
+  .[0].pinned_edition.membership as $m | .[1] as $p |
+  if .[0].resource_view.resource != $collection or .[0].pinned_edition.edition != $edition or
+     $m.edition != $edition or $p.digest != $page or
+     (any($m.members[]; .by=="content" and .member==$page and .state=="ok") | not)
+  then error("check the edition and page membership") else
+    [$m.members[] | select(.by=="statement" and .member_role=="annotation") as $pin |
+      $p.statements_about[]? | select(.statement==$pin.member and .kind=="describes" and
+                                      .about.content==$page) |
+      {statement, signer, membership_state:$pin.state, links}]
+  end' edition.json page.json
+```
+
+Only `membership_state: "ok"` is endorsed. Check **every** selected annotation ID, not only the
+matches: `commons show "$statement" --json` reports its own status, signer and counting decision.
+Require a held `describes` with the intended `body.about` and an acceptable signer. For many IDs,
+[verify in batches of up to 32](#compare-several-references) and inspect each result separately.
+A listed ID can lack a locally readable statement even
+in an authorized edition. An empty join means **no matching held direct pin**, not that a curator
+chose the newest note. If a library requires one choice, unresolved pins or multiple matches prevent
+that conclusion. Ingest rules that expect authorship fields may yield `unchecked` on an annotation.
+
+**Index for larger selections.** Instead of doubling the direct member list, select an ordinary index
+blob that maps each source digest (and path if needed) to the original annotation ID. Check index
+membership, bytes and mapping before use. The approval covers the index bytes, not direct membership
+of those statements. Keep it distinct from an inventory that the annotations themselves cite: compute
+the files, then inventory, then annotations, then index, then approval. In this variant the inventory
+must explicitly exclude the index as well as itself; do not claim the content-only convention above.
+
+For example, add `{"content":"sha256:<index-hex>","role":"annotation-index"}` as a separate
+member. The index bytes could look like this (an application example, not a standard schema):
+
+```json
+{"annotations":[{"path":"notes/lemma.md","content":"sha256:<page-hex>","statement":"<describes-id>"}]}
+```
+
+Require one such index and verify its digest. Compare the remaining file entries against the
+inventory after excluding exactly the inventory and index. Check each path and digest against that
+inventory and inspect each named statement as above, including `body.about.content`. If one choice
+per page is required, reject duplicate or missing mappings; never settle a tie by row order.
+
+**If a link should follow a named file**, publish the mapping separately in the selected index. For
+example: annotation ID, link position, original edition, logical target path. Check the exact signed
+subject and that the original inventory resolves that path to the signed target at that position.
+Then display the original digest beside the selected edition's digest for that path. If either mapping
+is missing or ambiguous, report it unresolved. Never alter the signed link, silently follow a rename,
+or present a curator's later mapping as a new signature by the original author. Link relations alone
+grant no authority. Commons displays the signed links; it does not interpret this application index.
