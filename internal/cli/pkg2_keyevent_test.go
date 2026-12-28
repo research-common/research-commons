@@ -13,6 +13,7 @@ import (
 	"github.com/research-common/research-commons/internal/conformance"
 	"github.com/research-common/research-commons/internal/ledger/ledgertest"
 	"github.com/research-common/research-commons/internal/wire"
+	"github.com/research-common/research-commons/internal/yubikey/yubikeytest"
 )
 
 // rc-signing-package/2, key events (the note's §4): revoke --prepare and rotate --prepare run the planning step on the
@@ -399,8 +400,8 @@ func TestPackage2Escrowed(t *testing.T) {
 }
 
 // TestPackage2KeyNotHeld: C-core-170 (PKG-29). revoke --prepare for a key this store holds no line of writes the
-// package (seq 0) with warning_key_not_held; key sign --ledger at a path whose address is another key refuses before
-// signing (key-not-signer, exit 2), and the device is asked to sign nothing.
+// package (seq 0) with warning_key_not_held; key sign --ledger at a path whose address is another key, and key sign
+// --yubikey with a card holding another key, refuse before signing (key-not-signer, exit 2); no device is asked to sign.
 func TestPackage2KeyNotHeld(t *testing.T) {
 	conformance.Covers(t, "C-core-170")
 	dev := ledgertest.New("pkg2-notheld")
@@ -418,6 +419,15 @@ func TestPackage2KeyNotHeld(t *testing.T) {
 	lr := runLedger(machine.dir, dev.Opener(nil), machine.env, "key", "sign", "--package", pp, "--ledger", "--ledger-path", ledgerTestPath, "--out", out, "--json")
 	if lr.code != ExitDidNotStart || !strings.Contains(lr.stdout, "key-not-signer") || dev.Signed != 0 {
 		t.Fatalf("key sign --ledger with another key: %d %s (signed %d)", lr.code, lr.stdout, dev.Signed)
+	}
+	card := yubikeytest.New("pkg2-notheld")
+	yout := filepath.Join(machine.dir, "y.sig")
+	yr := runYubiKey(machine.dir, card, nil, "key", "sign", "--package", pp, "--yubikey", "--out", yout, "--json")
+	if yr.code != ExitDidNotStart || !strings.Contains(yr.stdout, "key-not-signer") || card.Asked != 0 {
+		t.Fatalf("key sign --yubikey with another key: %d %s (asked %d)", yr.code, yr.stdout, card.Asked)
+	}
+	if _, err := os.Stat(yout); err == nil {
+		t.Fatal("key sign --yubikey with another key wrote a signature file")
 	}
 	if _, err := os.Stat(out); err == nil {
 		t.Fatal("a signature file was written")

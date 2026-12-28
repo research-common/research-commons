@@ -54,7 +54,7 @@ body:
     id: route
     attributes:
       label: Route
-      description: "connector: the tool talked to the device (--ledger). package: something else had the device sign a package the tool prepared."
+      description: "connector: the tool talked to the device (--ledger or --yubikey). package: something else had the device sign a package the tool prepared."
       options:
         - connector
         - package

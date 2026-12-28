@@ -96,7 +96,7 @@ var (
 	hwID     = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*-\d{4}-\d{2}-\d{2}$`)
 	hwCommit = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
 	// hwConnectors are the vendors whose devices the tool talks to itself. A new connector adds its vendor.
-	hwConnectors = []string{"Ledger"}
+	hwConnectors = []string{"Ledger", "Yubico"}
 )
 
 func loadHardwareReports(t *testing.T, root string) []hwReport {
@@ -305,7 +305,7 @@ A report that something fails is worth as much as one that it works.
 const hardwareRest = `
 How to read a row:
 
-- **route**: ` + "`connector`" + ` means the tool talked to the device itself (` + "`--ledger`" + `). ` + "`package`" + ` means the tool wrote
+- **route**: ` + "`connector`" + ` means the tool talked to the device itself (` + "`--ledger`" + ` or ` + "`--yubikey`" + `). ` + "`package`" + ` means the tool wrote
   a signing package, something else had the device sign it, and the tool completed it.
 - **by**: "(reported)" marks a report from a contributor that the maintainers have not repeated.
 - **evidence**: "signed line" means the report carries the inception signed in the sign step, and the test
@@ -321,6 +321,7 @@ Reports for these would fill the largest gaps:
 - A Ledger on Windows. The USB connector is built for Linux (hidraw) and macOS (IOKit); on Windows --ledger reaches only an emulator (L-20). macOS has one hardware row (Nano X, Ethereum app 1.10.3).
 - Ethereum app versions other than 1.19.3 on hardware.
 - A rejection of a ` + "`revoke`" + ` or ` + "`rotate`" + ` request on hardware.
+- A YubiKey through its connector (` + "`--yubikey`" + `): the four YubiKey rows above are the package route.
 - YubiKey firmware 5.7 or later, and the PIV applet.
 - Any other device that can produce an Ed25519 or an EIP-191 secp256k1 signature over bytes the tool prepares.
 
@@ -332,9 +333,9 @@ Reports for these would fill the largest gaps:
 - **Do not post** serial numbers, or an address or key that you use for anything else.
 - The drill signs a ` + "`revoke_key`" + ` and a ` + "`rotate_key`" + ` for the throwaway keys. That is the point of those steps.
 
-## The drill for a device with a connector (Ledger)
+## The drill for a device with a connector
 
-Use two paths you use for nothing else, for example ` + "`m/44'/60'/7'/0/0`" + ` and ` + "`m/44'/60'/8'/0/0`" + `, written
+For a Ledger (` + "`--ledger`" + `), use two paths you use for nothing else, for example ` + "`m/44'/60'/7'/0/0`" + ` and ` + "`m/44'/60'/8'/0/0`" + `, written
 ` + "`<path>`" + ` and ` + "`<path2>`" + ` below. Open the Ethereum app on the device first.
 
 | step | run | pass when |
@@ -349,6 +350,15 @@ Use two paths you use for nothing else, for example ` + "`m/44'/60'/7'/0/0`" + `
 | rotate | ` + "`commons key new --out succ.key`" + `, read the signer at ` + "`<path2>`" + `, then ` + "`commons rotate --ledger --ledger-path <path2> --expect-signer <that signer> --successor <the new key's signer>`" + `, approved | exit 0 and ` + "`fsck`" + ` is clean |
 
 After a step that leaves a review on the device, finish or reject it there before the next command.
+
+For a YubiKey (` + "`--yubikey`" + `: the signature key of the card's OpenPGP applet; macOS only so far), the read step is
+` + "`commons key show --yubikey`" + `, which prints the signer with the card's firmware, touch policy, PIN policy and PIN
+tries left. The sign step is the one in the table with ` + "`commons key sign --package i.pkg --yubikey --out i.sig`" + ` in the
+middle: the PIN is asked on the terminal, and you touch the card if its touch policy asks. The card has no screen, so
+there is no review on it to reject, and ` + "`revoke`" + ` and ` + "`rotate`" + ` take no ` + "`--yubikey`" + `: a key on a card revokes or
+rotates itself through ` + "`revoke --prepare`" + ` or ` + "`rotate --prepare`" + `, ` + "`key sign --yubikey`" + ` and ` + "`--complete`" + `. For the steps
+other than read and sign, say in the notes what you ran: a step you did not run reads ` + "`not-run`" + `, and one that does
+not apply to the card reads ` + "`n/a`" + `.
 
 ## A device without a connector
 

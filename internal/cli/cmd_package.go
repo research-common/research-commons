@@ -54,6 +54,7 @@ func init() {
 		Run: packageShowCmd})
 	Register(&Command{Name: "key sign", Summary: "sign an external-signing package's PAE bytes with a key file (reads no store)",
 		Flags: []Flag{
+			yubikeyFlag, yubikeyReaderFlag, yubikeyLastTryFlag,
 			{Name: "package", Value: "file", Help: "the package written by --prepare; checked exactly as package show checks it, and refused, nothing written, when any derived member differs"},
 			{Name: "key", Value: "file", Help: "the key file (else $" + KeyEnv + "); its signer must be the package's signer"},
 			ledgerFlag, ledgerPathFlag, ledgerDeviceFlag, ledgerTimeoutFlag,
@@ -68,12 +69,12 @@ func init() {
 			"(or --dry-run) first. It signs only the PAE of a statement the tool would prepare, never bytes it is given. " +
 			"--expect-pae-sha256 <hex> refuses, exit 1 and nothing signed or written, unless the sha256 of the PAE bytes is that digest. " +
 			"Carry the signature back and run the prepared command with --complete <package> --signature <file|->. " +
-			"Like package show it adds an advisory, and still signs, when the envelope's ts is more than 300 s ahead of this machine's clock." + ledgerHelp +
+			"Like package show it adds an advisory, and still signs, when the envelope's ts is more than 300 s ahead of this machine's clock." + ledgerHelp + yubikeyHelp +
 			" With --ledger the package must be for eip191-secp256k1, the open app must be the Ethereum app (else exit 3, naming the open app), and the device's address at the path must be the package's signer (else exit 2); " +
 			"before the device is asked, standard error shows what it will display: the PAE's length, that it is shown as text starting \"DSSEv1 \", and the EIP-191 message hash the device shows when its \"display hash\" setting is on. " +
 			"You approve on the device; the signature is verified as every reader verifies it before it is written. A refusal on the device is exit 1; a locked device, a closed app, " +
 			"a review already pending on the device, a message too long for the app, a refused request, a disconnect or a timeout (--ledger-timeout, default 10m) is exit 3. Every one writes nothing. --dry-run with --ledger checks the package, the app and the address and asks for no signature. " +
-			"The Ledger connector is the only hardware or wallet connector; --complete, identity and publish never open a device.",
+			"The Ledger and YubiKey connectors are the only hardware or wallet connectors; --complete, identity and publish never open a device.",
 		Run: keySignCmd})
 }
 
@@ -272,6 +273,10 @@ func keySignCmd(c *Ctx) (*Obj, int, error) {
 	if prob != nil {
 		return nil, 0, prob
 	}
+	yk, ykReader, prob := yubikeyOptions(c)
+	if prob != nil {
+		return nil, 0, prob
+	}
 	st, prob := shownPackage(path, "option --package")
 	if prob != nil {
 		return nil, 0, prob
@@ -283,6 +288,9 @@ func keySignCmd(c *Ctx) (*Obj, int, error) {
 	}
 	if lo != nil {
 		return keySignLedger(c, lo, st, path, out, dry)
+	}
+	if yk {
+		return keySignYubiKey(c, ykReader, st, path, out, dry)
 	}
 	lk, prob := signingKey(c)
 	if prob != nil {

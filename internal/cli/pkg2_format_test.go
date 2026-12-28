@@ -11,6 +11,7 @@ import (
 	"github.com/research-common/research-commons/internal/conformance"
 	"github.com/research-common/research-commons/internal/ledger/ledgertest"
 	"github.com/research-common/research-commons/internal/wire"
+	"github.com/research-common/research-commons/internal/yubikey/yubikeytest"
 )
 
 // rc-signing-package/2, the format half (the note's §2 and §3.1): what package show, key sign and --complete do with a
@@ -136,7 +137,7 @@ func TestPackage2ShowAndSign(t *testing.T) {
 // completeCommands are the commands that take --complete.
 var completeCommands = [][]string{{"identity", "new"}, {"identity", "grant"}, {"identity", "cut"}, {"publish"}}
 
-// pkg2Refused runs package show, key sign (a key file and a Ledger) and every --complete on path and checks each is
+// pkg2Refused runs package show, key sign (a key file, a Ledger and a YubiKey) and every --complete on path and checks each is
 // refused with exit and the words, that nothing is signed or written, the device is never asked, and the store is
 // unchanged.
 func pkg2Refused(t *testing.T, what, path string, exit int, words ...string) {
@@ -162,13 +163,16 @@ func pkg2Refused(t *testing.T, what, path string, exit int, words ...string) {
 	check("key sign", dev.run("key", "sign", "--package", path, "--key", kf, "--out", out, "--json"), exit)
 	lout := filepath.Join(dev.dir, "l.sig")
 	check("key sign --ledger", runLedger(dev.dir, fake.Opener(nil), dev.env, "key", "sign", "--package", path, "--ledger", "--ledger-path", ledgerTestPath, "--out", lout, "--json"), exit)
-	for _, f := range []string{out, lout} {
+	card := yubikeytest.New("refuse")
+	yout := filepath.Join(dev.dir, "y.sig")
+	check("key sign --yubikey", runYubiKey(dev.dir, card, nil, "key", "sign", "--package", path, "--yubikey", "--out", yout, "--json"), exit)
+	for _, f := range []string{out, lout, yout} {
 		if _, err := os.Stat(f); err == nil {
 			t.Fatalf("%s: a signature file was written", what)
 		}
 	}
-	if fake.Signed != 0 {
-		t.Fatalf("%s: the device was asked to sign", what)
+	if fake.Signed != 0 || card.Asked != 0 {
+		t.Fatalf("%s: the device was asked to sign (ledger %d, card %d)", what, fake.Signed, card.Asked)
 	}
 	sig := filepath.Join(dev.dir, "any.sig")
 	os.WriteFile(sig, []byte(strings.Repeat("0", 128)+"\n"), 0o644)
