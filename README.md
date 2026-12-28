@@ -113,6 +113,7 @@ once, somewhere only you can read. [`GETTING-STARTED.md`](GETTING-STARTED.md) wa
 
 **[Reading an edition](docs/READING-AN-EDITION.md):** `commons verify --local-files <edition-id> --json`
 shows the requested selection separately from the current one and checks which listed bytes you have.
+For a page with several bibliographies, [check which annotation the curator pinned](docs/READING-AN-EDITION.md#which-annotation-did-the-curator-choose).
 Use `commons verify <approval-id> <edition-id> <collection-id> --json` to compare answers in one reader view.
 
 Every answer is a function of the statements the store holds, and says so (`status scope: within statements you hold`).
