@@ -200,10 +200,12 @@ func releaseCmd(c *Ctx, d store.Digest, k wire.Key) (*Obj, int, error) {
 	committed := res != nil && res.Withdrawal != ""
 	if err != nil {
 		next := "nothing was deleted; see the detail"
+		scope := "blob " + string(d)
 		if committed {
+			scope = "operation " + res.Op
 			next = "the withdrawal is committed; run gc --release again to finish the removal"
 		}
-		return nil, 0, failed(err, "blob "+string(d), committed, next)
+		return nil, 0, failed(err, scope, committed, next)
 	}
 	o := newObj().set("blob", refV(string(d))).set("signer", refV(k.Signer()))
 	if res.Withdrawal != "" {

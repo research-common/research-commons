@@ -120,6 +120,8 @@ object before it is installed.
 `commons help <command>` prints the options of one command. Exit codes: `commons help exits`; the state tokens a
 result can carry: `commons help outputs`. Both are in [`docs/CLI-OUTPUTS.md`](docs/CLI-OUTPUTS.md). Every command
 takes `--json`, which prints one JSON object (an RFC 9457 problem-details object on error).
+If stdout fails, discard partial output and inspect the store before retrying: a publication may have
+committed, and repeating it can append new statements. See the recovery advice in the outputs guide.
 
 | command | what it does |
 |---|---|

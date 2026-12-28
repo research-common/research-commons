@@ -123,14 +123,55 @@ func Main(argv []string, env *Env) (code int) {
 		return emitProblem(env, p, jsonOut)
 	}
 	ExitName(code) // panics (recovered above) on a code outside the table
-	if obj != nil {
-		if jsonOut {
-			env.Stdout.Write(encodeJSON(obj))
-		} else if obj.text != nil {
-			io.WriteString(env.Stdout, obj.text(termWidth(env)))
-		} else {
-			io.WriteString(env.Stdout, human(obj))
+	if obj == nil {
+		return code
+	}
+	var data []byte
+	switch {
+	case jsonOut:
+		data = encodeJSON(obj)
+	case obj.text != nil:
+		data = []byte(obj.text(termWidth(env)))
+	default:
+		data = []byte(human(obj))
+	}
+	if writeStdout(env.Stdout, data) != nil {
+		// A top-level operation is a commit receipt (including pull and gc
+		// --release). Nested operation IDs in status/history are not receipts.
+		op, _ := obj.get("operation").(refV)
+		return lostResult(env, code, isID(string(op)) || obj.get("committed") == boolV(true), string(op))
+	}
+	return code
+}
+
+// Never retry a prefix: the receiver may already have part of the result.
+func writeStdout(w io.Writer, data []byte) error {
+	if w == nil {
+		return io.ErrClosedPipe
+	}
+	n, err := w.Write(data)
+	if err == nil && n != len(data) {
+		return io.ErrShortWrite
+	}
+	return err
+}
+
+// Only fixed text and a validated local operation ID belong in the fallback,
+// never the partial report, peer text or the writer's error string.
+func lostResult(env *Env, code int, committed bool, op string) int {
+	if env.Stderr != nil {
+		msg := "commons: could not write result to stdout"
+		if committed {
+			msg += "; operation committed"
+			if isID(op) {
+				msg += " (commons history --op " + op + "; history is best-effort)"
+			}
+			msg += "; inspect the store before retrying"
 		}
+		io.WriteString(env.Stderr, msg+"\n")
+	}
+	if code == ExitOK {
+		return ExitCouldNot
 	}
 	return code
 }
@@ -138,10 +179,16 @@ func Main(argv []string, env *Env) (code int) {
 func emitProblem(env *Env, p *Problem, jsonOut bool) int {
 	ExitName(p.Exit)
 	if jsonOut {
-		env.Stdout.Write(encodeJSON(p.obj()))
-		return p.Exit
+		if writeStdout(env.Stdout, encodeJSON(p.obj())) != nil {
+			op := ""
+			if id, ok := strings.CutPrefix(p.Scope, "operation "); ok {
+				op = id
+			}
+			return lostResult(env, p.Exit, p.Committed, op)
+		}
+	} else if env.Stderr != nil {
+		io.WriteString(env.Stderr, "commons: "+p.Title+"\n"+human(p.obj()))
 	}
-	io.WriteString(env.Stderr, "commons: "+p.Title+"\n"+human(p.obj()))
 	return p.Exit
 }
 
@@ -622,6 +669,7 @@ func outputsMarkdown() string {
 	b.WriteString("Do not edit by hand: a test fails when this file and the code differ. `commons help exits` and\n`commons help outputs` print the same tables.\n\n")
 	b.WriteString("Errors are RFC 9457 problem-details objects (`type`, `title`, `detail`, `class`, `scope`, `committed`,\n`next`, `exit`; peer-supplied text only in `peer_text`). Types are `" + ProblemTypeBase + "<slug>`.\n\n")
 	b.WriteString("A refusal for size that measured the object adds three integer members: `size_bytes`, `limit_bytes` and `excess_bytes`. A statement over the signed-string limit (65,536 bytes) is the case today. A dry run of a signing command prints, on each statement, `signed_bytes` and `signed_bytes_limit`: the size that limit bounds.\n\n")
+	b.WriteString("If writing the result to stdout fails or stops short, an otherwise successful command exits 3. An existing nonzero exit stands. Discard partial output, including JSON. A diagnostic on stderr gives the operation ID when known. Inspect the same store before retrying: `commons status` shows pending work and `commons history --op <id>` can help locate the statements. History is best-effort; an empty result does not rule out a commit. Check the statements themselves. Repeating `publish` can append new statements. A successful write is not a guarantee of durable storage or downstream delivery.\n\n")
 	b.WriteString("Platforms: Linux and macOS. Windows is not supported: the tool does not build for it.\n\n")
 	b.WriteString("Stability: the `--json` output is not part of the format freeze. It carries no `schema` member yet, and may change when one is added. This includes `hub check --json` row keys and label tokens. Pin automated checks to a tested tool revision and review the output before updating it.\n\n")
 	b.WriteString("Signed fields beside the disclosures: `show`, `list`, `verify` and `explain` of a blob add a `declared_fields` member (an object, empty when nothing is declared) with the signed `authored` fields that are not disclosures: `type`, `description`, `attribution`, `comparator`, `supersedes` and `extends`. Each present field has a `state` token, the default `value` and its `signers`, and `rivals` (signer, statement and value of a claimant outside the default unit); a field with no default has `values` instead, every signed value with its signer and statement. The text output prints the block and, on the licence's lines, the attribution. `supersedes` and `extends` describe the statement's own blob only; the blob they name is not marked superseded. Members were only added.\n\n")

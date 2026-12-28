@@ -589,6 +589,9 @@ func TestReleaseCrash(t *testing.T) {
 				t.Fatal(res, err)
 			}
 			committed := point != AfterBlobs
+			if (res.Withdrawal != "") != committed || (res.Op != "") != committed {
+				t.Fatalf("at %q: release receipt %+v, committed=%v", point, res, committed)
+			}
 			if point == AfterBlobs {
 				// the protocol's step-1 hook fires inside Commit with nothing committed
 				if st, _ := s.Status(); len(st) != 0 {

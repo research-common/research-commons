@@ -75,3 +75,29 @@ func TestCalendarsWired(t *testing.T) {
 		t.Fatalf("anchor stamp: %v\n%s", err, out)
 	}
 }
+
+// A real pipe with no reader normally terminates a Go program by SIGPIPE
+// before the CLI can handle the error. Test the process boundary too.
+func TestClosedOutputPipe(t *testing.T) {
+	bin := build(t)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	r.Close()
+	for _, tc := range []struct {
+		args []string
+		want int
+	}{
+		{[]string{"help"}, 3}, {[]string{"--bad-option", "--json"}, 2},
+	} {
+		cmd := exec.Command(bin, tc.args...)
+		var diag strings.Builder
+		cmd.Stdout, cmd.Stderr = w, &diag
+		err := cmd.Run()
+		if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != tc.want || !strings.Contains(diag.String(), "stdout") {
+			t.Fatalf("%v: %v, stderr %q", tc.args, err, diag.String())
+		}
+	}
+}
