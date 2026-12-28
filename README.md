@@ -111,6 +111,10 @@ commons fsck                                     # clean: yes
 Signing commands take the key from `--key <file>` or `COMMONS_KEY`; there is no default location. Back the key file up
 once, somewhere only you can read. [`GETTING-STARTED.md`](GETTING-STARTED.md) walks through this loop step by step.
 
+**[Reading an edition](docs/READING-AN-EDITION.md):** `commons verify --local-files <edition-id> --json`
+shows the requested selection separately from the current one and checks which listed bytes you have.
+Use `commons verify <approval-id> <edition-id> <collection-id> --json` to compare answers in one reader view.
+
 Every answer is a function of the statements the store holds, and says so (`status scope: within statements you hold`).
 Nothing is run, fetched or trusted implicitly: a re-run needs `--rerun` and an execution policy, and a pull judges every
 object before it is installed.

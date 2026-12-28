@@ -9,6 +9,11 @@ effect until 1.0.0. See `docs/RELEASING.md` for the bump rules and release steps
 
 ## [Unreleased]
 
+- Readers show authorized pinned membership separately from current membership (#325). `verify --local-files`
+  reports direct content availability without changing the verification exit (#334). Statement-only `verify`
+  accepts up to 32 references under one reader view (#335). [Reading an edition](docs/READING-AN-EDITION.md)
+  describes the checks and an optional inventory convention for named files (#327).
+
 ### Added
 
 - `docs/HARDWARE-COMPATIBILITY.md`: a page of hardware signing devices people have tested (device, firmware, app, host,

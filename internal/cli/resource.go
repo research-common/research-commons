@@ -155,7 +155,7 @@ func (v *view) resourceObj(res *resolve.Resource, full bool) *Obj {
 	o.set("editions", el)
 	if res.Current != "" && res.Current != res.ID {
 		if e, ok := res.Edition(res.Current); ok {
-			o.set("membership", v.membershipObj(res, e))
+			o.set("membership", v.membershipObj(e))
 		}
 		if c, ok := v.r.Completeness(res.ID, ""); ok && c.Declared {
 			o.set("completeness", completenessObj(c, full))
@@ -302,10 +302,30 @@ func (v *view) editionObj(e *resolve.Edition, full bool) *Obj {
 	return o
 }
 
-// membershipObj is the current edition's members: what each entry names, its role, and the edition's rules
+// addResourceView keeps the current resource and a requested pin separate. Only an
+// authorized edition has membership, even if an unapproved proposal lists entries.
+func (v *view) addResourceView(o *Obj, rr resourceRef, full bool) {
+	current := v.resourceObj(rr.res, full)
+	if e := rr.edition; e != nil {
+		pin := v.editionObj(e, full)
+		if e.State == resolve.Authorized {
+			if e.ID == rr.res.Current {
+				// Reuse this same evaluation. The human view already prints it below.
+				pin.setJSON("membership", current.get("membership"))
+			} else {
+				pin.set("membership", v.membershipObj(e))
+			}
+		}
+		o.set("pinned_edition", pin)
+	}
+	o.set("resource_view", current)
+}
+
+// membershipObj is one authorized edition's members: what each entry names, its role, and the edition's rules
 // re-applied for it (claims-model note §8: membership is endorsement; a failing rule rejects the membership,
 // never the artifact). The selection is the controller's declaration (§6 (3)).
-func (v *view) membershipObj(res *resolve.Resource, e *resolve.Edition) *Obj {
+func (v *view) membershipObj(e *resolve.Edition) *Obj {
+	outcomes := v.r.EditionOutcomes(e)
 	o := newObj().set("edition", refV(e.ID))
 	if s := resolve.Selection(e.Body); s == "undeclared" {
 		o.set("selection", newObj().set("state", tokV(tok("undeclared"))))
@@ -330,9 +350,9 @@ func (v *view) membershipObj(res *resolve.Resource, e *resolve.Edition) *Obj {
 			continue
 		}
 		row := newObj().set("member", refV(key)).set("by", textV(by)).set("member_role", peerV(bodyString(mo, "role")))
-		if m, ok := v.r.Membership(res.ID, key); ok && m.Listed {
-			row.set("state", tokV(tok(string(m.Outcome))))
-			if m.Endorsed {
+		if outcome, ok := outcomes[key]; ok {
+			row.set("state", tokV(tok(string(outcome))))
+			if outcome == resolve.RuleOK {
 				endorsed++
 			}
 		}

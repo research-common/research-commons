@@ -22,7 +22,7 @@ Read:
                        statement, a resource, or a key
   explain              the statements, policy, evaluator and time context behind
                        every token shown
-  verify               check a blob or a statement from the statements held;
+  verify               check one or more references from the statements held;
                        exit per the exit table
 
 Publish and keys:
